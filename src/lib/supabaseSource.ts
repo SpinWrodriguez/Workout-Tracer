@@ -26,9 +26,8 @@ let cached: Promise<SupabaseClient | undefined> | undefined;
 
 export function getSupabase(): Promise<SupabaseClient | undefined> {
   if (!isSupabaseConfigured()) return Promise.resolve(undefined);
-  cached ??= import('@supabase/supabase-js').then(({ createClient }) =>
-    createClient(SUPABASE_URL as string, SUPABASE_ANON_KEY as string),
-  );
+  // The same instance src/food uses; see supabaseClient.ts for why there is one.
+  cached ??= import('./supabaseClient').then(({ supabase }) => supabase);
   return cached;
 }
 

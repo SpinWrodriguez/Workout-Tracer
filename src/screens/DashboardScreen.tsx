@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { db } from '../db/db';
@@ -149,12 +150,15 @@ export function DashboardScreen({
   onStartDay,
   onFreestyle,
   onOpenSettings,
+  foodCard,
 }: {
   exercises: Exercise[];
   onStartDay: (slot?: DaySlot) => void;
   /** A session with no workout behind it: the rare case, so a line, not a button. */
   onFreestyle?: () => void;
   onOpenSettings: () => void;
+  /** Today's food at a glance, from the Food half (merged app). */
+  foodCard?: ReactNode;
 }) {
   /*
    * The set target, live. Read through useLiveQuery rather than once on mount
@@ -435,6 +439,7 @@ export function DashboardScreen({
       }
     >
       <SyncWarning onOpenSettings={onOpenSettings} />
+      {foodCard}
 
       {/* One sentence, then the data. It reads like a caddie, not a report. */}
       {caddieText && (

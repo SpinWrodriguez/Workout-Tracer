@@ -1,0 +1,34 @@
+/*
+ * Food's colour names, defined on top of the Workout palette so the Food half
+ * follows the app's own theme picker (dark by default, data-theme="light" for
+ * light). The names are the Nutrition app's (T.accent, T.kcal, ...) so its
+ * screens moved across unchanged; see src/food/constants.js.
+ */
+:root {
+  --bg: var(--color-bg);
+  --surface: var(--color-surface);
+  --surface-2: var(--color-surface-2);
+  --border: var(--color-border);
+  --ink: var(--color-text);
+  --muted: var(--color-text-dim);
+  --faint: var(--color-text-faint);
+  --accent: var(--color-cta);
+  --accent-ink: var(--color-bg);
+  --accent-soft: var(--color-text);
+  --accent-light: var(--color-surface-2);
+  --kcal: var(--color-volume);
+  --protein: var(--color-strength);
+  --weight: var(--color-bodyweight);
+  --blue: var(--color-muscle);
+  --gold: var(--color-warn);
+  --gold-light: color-mix(in oklab, var(--color-warn) 16%, var(--color-surface));
+  --scrim: var(--color-scrim);
+  /* Not in the Workout palette: Food needs a "good" green and an "over" red
+     that are readable as text in both themes. */
+  --ok: #4cc38a;
+  --over: #ff6b6b;
+}
+:root[data-theme='light'] {
+  --ok: #1f7a4a;
+  --over: #9e2626;
+}

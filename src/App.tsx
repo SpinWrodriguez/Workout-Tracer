@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './db/db';
 import type { DaySlot } from './db/types';
 import { seedDatabase } from './db/seed';
 import { syncNow, syncWorkoutNow } from './lib/nutritionSync';
 import { startWorkoutAutoSync } from './lib/workoutAutoSync';
-import { BottomNav, type Tab } from './components/BottomNav';
+import { BottomNav, TrainSwitch, isTrainTab, type Tab, type TrainTab } from './components/BottomNav';
+import { FoodProvider } from './food/FoodProvider.jsx';
+import { FoodSummaryCard } from './food/FoodSummaryCard.jsx';
+
+// The Food half (the Nutrition app, merged in) loads with its own chunk.
+const FoodApp = lazy(() => import('./food/FoodApp.jsx'));
 import { ACTIVE_SESSION_KEY, readActiveSession } from './db/settings';
 import { ResumeBar } from './components/ResumeBar';
 import { CoachSheet } from './components/CoachSheet';
@@ -23,12 +28,22 @@ type Route =
   | { kind: 'session'; sessionId?: string; daySlot?: DaySlot; freestyle?: boolean };
 
 export default function App() {
+  return (
+    <FoodProvider>
+      <Shell />
+    </FoodProvider>
+  );
+}
+
+function Shell() {
   const [ready, setReady] = useState(false);
   const [route, setRoute] = useState<Route>({ kind: 'tab', tab: 'dashboard' });
   const [asking, setAsking] = useState(false);
   /* A question handed over by another screen — a session from History — asked
      the moment the sheet opens. */
   const [askAbout, setAskAbout] = useState<string | undefined>(undefined);
+  /* The training screen Train reopens on: the last one used. */
+  const [lastTrain, setLastTrain] = useState<TrainTab>('program');
   /* Which week the Program screen has open, so a question asked over the top
      of it is about that week rather than about today's. */
   const [programWeek, setProgramWeek] = useState<string | undefined>(undefined);
@@ -95,7 +110,16 @@ export default function App() {
           onStartDay={startSession}
           onFreestyle={() => setRoute({ kind: 'session', freestyle: true })}
           onOpenSettings={() => setRoute({ kind: 'tab', tab: 'settings' })}
+          foodCard={<FoodSummaryCard onOpen={() => setRoute({ kind: 'tab', tab: 'food' })} />}
         />
+      )}
+      {(route.tab === 'food' || route.tab === 'progress') && (
+        <Suspense fallback={<div className="min-h-dvh bg-bg" />}>
+          <FoodApp
+            view={route.tab === 'food' ? 'log' : 'progress'}
+            onOpenDay={() => setRoute({ kind: 'tab', tab: 'food' })}
+          />
+        </Suspense>
       )}
       {route.tab === 'levels' && <LevelsScreen exercises={exercises} />}
       {/* The per-session Ask chip went with the session list: History is the
@@ -120,9 +144,27 @@ export default function App() {
         />
       )}
 
+      {isTrainTab(route.tab) && (
+        <TrainSwitch
+          raised={Boolean(active)}
+          tab={route.tab}
+          onTab={(tab) => {
+            setLastTrain(tab);
+            setRoute({ kind: 'tab', tab });
+          }}
+        />
+      )}
+
       <BottomNav
         tab={route.tab}
-        onTab={(tab) => setRoute({ kind: 'tab', tab })}
+        onTab={(tab) => {
+          if (tab === 'train') {
+            setRoute({ kind: 'tab', tab: lastTrain });
+            return;
+          }
+          if (isTrainTab(tab)) setLastTrain(tab);
+          setRoute({ kind: 'tab', tab });
+        }}
         /* Not offered where nothing can answer it. `isModelAvailable` is
            false with no key and no relay, and turns false again the moment a
            relay is found not to be deployed — so the button does not sit

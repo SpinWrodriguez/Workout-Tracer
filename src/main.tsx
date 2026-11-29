@@ -4,6 +4,7 @@ import App from './App';
 import { UpdateToast } from './components/UpdateToast';
 import { trackScreenAngle } from './lib/portrait';
 import './index.css';
+import './food/food.css';
 
 /* Held in portrait on a phone whichever way it is turned — see `#root` in
    index.css. The turn itself is CSS, so it re-renders nothing and unmounts

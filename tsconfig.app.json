@@ -15,6 +15,9 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
+    /* src/food is the Nutrition app, merged in as JavaScript (2026-11-29). */
+    "allowJs": true,
+    "checkJs": false,
 
     /* Linting */
     "strict": true,

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { Suspense, lazy, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/db';
 import { downloadBackup, importBackup, type ImportReport } from '../lib/backup';
@@ -12,6 +12,9 @@ import { NutritionSync } from '../components/NutritionSync';
 import { ExerciseLibraryCard } from '../components/ExerciseLibrary';
 import { clearFreeDb, fetchAndStoreFreeDb, mappedIds, type EnrichReport } from '../lib/freeDb';
 import { EXERCISES } from '../db/seed/exercises';
+
+// The Food half's settings (goals and daily burn, weight markers, food backup, account).
+const FoodApp = lazy(() => import('../food/FoodApp.jsx'));
 
 export function SettingsScreen() {
   const fileInput = useRef<HTMLInputElement>(null);
@@ -72,6 +75,14 @@ export function SettingsScreen() {
   return (
     <Screen title="Settings">
       <ThemePicker />
+
+      {/* Food: the Nutrition app's settings, merged in. Appearance is the theme
+          picker above, for both halves. */}
+      <Card title="Food" className="mt-3" collapsible summary="goals, daily burn, weight markers, food backup, account">
+        <Suspense fallback={<Label>--</Label>}>
+          <FoodApp view="settings" />
+        </Suspense>
+      </Card>
 
       <div className="mt-3">
         <ExerciseLibraryCard />
