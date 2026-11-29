@@ -4,11 +4,13 @@ import type { Exercise } from '../db/types';
 import {
   readInventory,
   readDeletedExercises,
+  readExerciseCaps,
   readRetiredExercises,
   setExerciseDeleted,
   setExerciseRetired,
+  writeExerciseCap,
 } from '../db/settings';
-import { DEFAULT_INVENTORY, barWeightFor } from '../lib/loadable';
+import { DEFAULT_INVENTORY, barWeightFor, ladderFor, nextRung, prevRung, snapToLadder } from '../lib/loadable';
 import { db } from '../db/db';
 import { readBlockPlan } from '../lib/program';
 import { slotFallback } from '../lib/dayLabel';
@@ -103,6 +105,17 @@ export function ExerciseDetail({
      the bar in the garage is the same bar on all of them. */
   const inventory = useLiveQuery(() => readInventory(), [], DEFAULT_INVENTORY);
   const bar = barWeightFor(exercise, inventory);
+  /* null once known to be uncapped; undefined only while loading. */
+  const cap = useLiveQuery(async () => (await readExerciseCaps())[exercise.id] ?? null, [exercise.id]);
+  const loadable = exercise.loadMode === 'weight' || exercise.loadMode === 'band';
+  const ladder = loadable ? ladderFor(exercise, inventory) : [];
+  /* Stepped along the rack's own rungs, so the cap is always a weight the
+     rack can make and the advice can land on it exactly. */
+  const stepCap = (direction: 1 | -1) => {
+    if (cap == null) return;
+    const next = direction > 0 ? nextRung(cap, ladder) : prevRung(cap, ladder);
+    if (next !== undefined) void writeExerciseCap(exercise.id, next);
+  };
   const retired = useLiveQuery(
     async () => (await readRetiredExercises()).includes(exercise.id),
     [exercise.id],
@@ -296,6 +309,65 @@ export function ExerciseDetail({
           )}
           {numbers.points.length > 1 && <Sparkline points={numbers.points.slice(-12)} />}
           {lastLine && <p className="mt-2 text-[12.5px] font-medium text-text-dim tabular-nums">{lastLine}</p>}
+        </div>
+      )}
+
+      {/* The heaviest it goes before it stops being this exercise. The
+          coaching line never suggests past it; it progresses the set
+          instead. Set from "Make it my max" in a workout, tuned here. */}
+      {loadable && ladder.length > 0 && cap !== undefined && (
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-surface px-4 py-3">
+          <span className="min-w-0">
+            <span className="block text-[14px] font-semibold">Max with good form</span>
+            <span className="block text-[12px] font-medium text-text-dim">
+              {cap === null
+                ? 'None — the advice goes up whenever the reps say so.'
+                : 'The advice never goes above it.'}
+            </span>
+          </span>
+          {cap === null ? (
+            <button
+              type="button"
+              onClick={() => {
+                const last = numbers?.lastSets.reduce<number | undefined>(
+                  (top, set) => (set.weightKg === undefined ? top : Math.max(top ?? 0, set.weightKg)),
+                  undefined,
+                );
+                const start = snapToLadder(last ?? ladder[0] ?? 0, ladder);
+                if (start !== undefined) void writeExerciseCap(exercise.id, start);
+              }}
+              className="shrink-0 rounded-full bg-surface-2 px-3.5 py-1.5 text-[13px] font-semibold"
+            >
+              Set
+            </button>
+          ) : (
+            <span className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => stepCap(-1)}
+                aria-label="Lower the max"
+                className="size-8 rounded-full bg-surface-2 text-[16px] font-semibold"
+              >
+                −
+              </button>
+              <span className="min-w-[56px] text-center text-[15px] font-bold tabular-nums">{kg(cap)} kg</span>
+              <button
+                type="button"
+                onClick={() => stepCap(1)}
+                aria-label="Raise the max"
+                className="size-8 rounded-full bg-surface-2 text-[16px] font-semibold"
+              >
+                +
+              </button>
+              <button
+                type="button"
+                onClick={() => void writeExerciseCap(exercise.id, undefined)}
+                className="ml-1 text-[12px] font-medium text-text-dim"
+              >
+                Remove
+              </button>
+            </span>
+          )}
         </div>
       )}
 

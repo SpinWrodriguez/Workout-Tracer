@@ -39,7 +39,8 @@ export type ProgressionOutcome =
   | 'increase'
   | 'repeat'
   | 'hold_review' // missed the range twice
-  | 'ceiling'; // nothing heavier is loadable
+  | 'ceiling' // nothing heavier is loadable
+  | 'capped'; // heavier is loadable, but not with good form — the lifter's cap
 
 export interface Progression {
   outcome: ProgressionOutcome;
@@ -116,10 +117,16 @@ export interface ProgressionInput {
   plates?: boolean;
   /** Counted one side at a time, so the advice says "reps each side". */
   perSide?: boolean;
+  /**
+   * The heaviest the lifter can use with good form (settings' exerciseCaps).
+   * Rungs above it are dropped before anything else runs, so no branch — the
+   * step up, the bridge, a snap back from an over-cap set — can suggest one.
+   */
+  capKg?: number;
 }
 
 export function suggestProgression({
-  ladder,
+  ladder: fullLadder,
   history,
   repRangeLow = DEFAULT_REP_RANGE.low,
   repRangeHigh = DEFAULT_REP_RANGE.high,
@@ -127,7 +134,14 @@ export function suggestProgression({
   band = false,
   plates = true,
   perSide = false,
+  capKg,
 }: ProgressionInput): Progression {
+  const under =
+    capKg === undefined ? fullLadder : fullLadder.filter((rung) => rung <= capKg + 1e-9);
+  // A cap under the lightest rung still leaves the lightest rung to use.
+  const ladder = under.length > 0 ? under : fullLadder.slice(0, 1);
+  /* Capped by the lifter rather than by the rack: the rack could go on. */
+  const formCapped = ladder.length < fullLadder.length;
   /** How a load reads back: "17 kg" on a bar, "the 17 kg band" in a drawer. */
   const named = (value: number | undefined) =>
     band ? `the ${value} kg band` : `${value} kg`;
@@ -179,7 +193,11 @@ export function suggestProgression({
   const steppedUp =
     previousTop?.weightKg !== undefined && previousTop.weightKg < loaded - 1e-9;
 
-  if (missedRange && !band && below !== undefined && (bridging || steppedUp)) {
+  /* A set logged above the cap snaps down to the cap, which is also the rung
+     below it — "one set at 45, the rest at 45" is not a bridge. */
+  const overCap = formCapped && loaded > (ladder.at(-1) as number) + 1e-9;
+
+  if (missedRange && !band && below !== undefined && !overCap && (bridging || steppedUp)) {
     return {
       ...base,
       outcome: 'repeat',
@@ -227,6 +245,17 @@ export function suggestProgression({
       : `Hit ${latest.reps} ${unit}`;
 
   if (hitTop && fresh) {
+    if (atCeiling(loaded, ladder) && formCapped) {
+      const top = ladder.at(-1) as number;
+      return {
+        ...base,
+        outcome: 'capped',
+        suggestedKg: top,
+        reason: `${hit}${rir === undefined ? '' : ` at RIR ${rir}`}. ${named(top)} is your max with good form, so the load stays — make the ${
+          timed ? 'hold' : 'reps'
+        } harder instead: slower on the way back, a pause at the end, cleaner position.`,
+      };
+    }
     if (atCeiling(loaded, ladder)) {
       return {
         ...base,
@@ -277,4 +306,5 @@ export const OUTCOME_LABEL: Record<ProgressionOutcome, string> = {
   repeat: 'repeat',
   hold_review: 'review',
   ceiling: 'ceiling',
+  capped: 'at max',
 };

@@ -502,3 +502,36 @@ export async function readUnofferedExercises(): Promise<string[]> {
   const [retired, deleted] = await Promise.all([readRetiredExercises(), readDeletedExercises()]);
   return [...new Set([...retired, ...deleted])];
 }
+
+/* -------------------------------------------------------------------------- */
+/*  Form caps: the heaviest an exercise goes before it stops being itself.    */
+/*                                                                            */
+/*  The ladder says what the rack can MAKE; this says what the lifter can use. */
+/*  A cable chop past ~45 kg turns into a shoulder-and-arm heave and stops     */
+/*  training the trunk, so "go up" is wrong advice there however clean the    */
+/*  last session's reps were. Set by the lifter (from the coaching line or    */
+/*  the exercise sheet), never inferred, and once set the progression engine   */
+/*  never suggests a weight above it — it progresses the set instead. Rides in */
+/*  backups and sync like any setting.                                        */
+/* -------------------------------------------------------------------------- */
+
+export const EXERCISE_CAPS_KEY = 'exerciseCaps';
+
+export async function readExerciseCaps(): Promise<Record<string, number>> {
+  const row = await db.settings.get(EXERCISE_CAPS_KEY);
+  if (!isRecord(row?.value)) return {};
+  const out: Record<string, number> = {};
+  for (const [id, raw] of Object.entries(row.value)) {
+    const kg = Number(raw);
+    if (Number.isFinite(kg) && kg > 0) out[id] = kg;
+  }
+  return out;
+}
+
+/** Sets one exercise's cap; undefined (or a non-positive number) lifts it. */
+export async function writeExerciseCap(exerciseId: string, kg: number | undefined): Promise<void> {
+  const caps = await readExerciseCaps();
+  if (kg !== undefined && Number.isFinite(kg) && kg > 0) caps[exerciseId] = kg;
+  else delete caps[exerciseId];
+  await db.settings.put({ key: EXERCISE_CAPS_KEY, value: caps });
+}

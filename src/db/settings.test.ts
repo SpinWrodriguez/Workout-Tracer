@@ -13,6 +13,8 @@ import {
   deleteCoachMemory,
   readExerciseNotes,
   writeExerciseNote,
+  readExerciseCaps,
+  writeExerciseCap,
   mergeInventory,
   mergeTraining,
   readCoachMemory,
@@ -104,6 +106,21 @@ describe('the lifter\'s own exercise notes', () => {
   it('caps a note at the limit rather than storing an essay', async () => {
     await writeExerciseNote('bb_back_squat', 'x'.repeat(500));
     expect((await readExerciseNotes())['bb_back_squat']).toHaveLength(MAX_EXERCISE_NOTE_CHARS);
+  });
+});
+
+describe('form caps', () => {
+  it('round-trips a cap and lifts it on undefined', async () => {
+    await writeExerciseCap('cb_chop', 45);
+    expect(await readExerciseCaps()).toEqual({ cb_chop: 45 });
+
+    await writeExerciseCap('cb_chop', undefined);
+    expect(await readExerciseCaps()).toEqual({});
+  });
+
+  it('drops a garbage row rather than capping at NaN', async () => {
+    await db.settings.put({ key: 'exerciseCaps', value: { cb_chop: 'heavy', bb_bench_press: 60 } });
+    expect(await readExerciseCaps()).toEqual({ bb_bench_press: 60 });
   });
 });
 

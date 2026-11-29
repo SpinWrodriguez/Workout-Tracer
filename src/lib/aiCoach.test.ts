@@ -229,8 +229,10 @@ describe('what the coach is sent', () => {
        Seventh: what today's screen shows and how a skip is counted, after
        it named a different workout for today and called a tired lifter
        ill. Eighth: the weight log as weekly averages, after it said "no
-       weight history" to a lifter with a hundred weigh-ins. */
-    expect(system.length).toBeLessThan(9300);
+       weight history" to a lifter with a hundred weigh-ins. Ninth: form
+       caps, after the workout screen said "go up" on a chop the lifter
+       could not load further without turning it into an arm heave. */
+    expect(system.length).toBeLessThan(9500);
   });
 
   it('licenses general training knowledge, not just a read of the data', async () => {

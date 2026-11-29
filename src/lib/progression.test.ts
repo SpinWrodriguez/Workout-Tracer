@@ -361,3 +361,62 @@ describe('advice for a per-side exercise', () => {
     expect(result.reason).toMatch(/^Hit 10 reps each side, above the 5-7 range but at RIR 1/);
   });
 });
+
+describe('a weight the lifter has capped for form', () => {
+  const CHOP = ladderFor(find('cb_chop'), DEFAULT_INVENTORY);
+  // The screenshot that asked for this: 45 kg × 6, 6, 6 each side at RIR 2.
+  const clean45 = session('s1', '2026-11-26', [
+    { weightKg: 45, reps: 6, rir: 2 },
+    { weightKg: 45, reps: 6, rir: 2 },
+    { weightKg: 45, reps: 6, rir: 2 },
+  ]);
+  const chop = { history: clean45, repRangeLow: 5, repRangeHigh: 6, perSide: true, plates: false };
+
+  it('goes up without a cap, which is the advice being vetoed', () => {
+    const result = suggestProgression({ ladder: CHOP, ...chop });
+    expect(result.outcome).toBe('increase');
+    expect(result.suggestedKg).toBeGreaterThan(45);
+  });
+
+  it('holds at the cap and progresses the set instead', () => {
+    const result = suggestProgression({ ladder: CHOP, ...chop, capKg: 45 });
+    expect(result.outcome).toBe('capped');
+    expect(result.suggestedKg).toBe(45);
+    expect(result.reason).toMatch(/^Hit 6 reps each side at RIR 2\. 45 kg is your max with good form/);
+    expect(result.reason).not.toMatch(/heaviest loadable/);
+  });
+
+  it('snaps a set logged over the cap back down to it', () => {
+    const history = session('s1', '2026-11-26', [{ weightKg: 50, reps: 5, rir: 1 }]);
+    const result = suggestProgression({ ladder: CHOP, ...chop, history, capKg: 45 });
+    expect(result.outcome).toBe('repeat');
+    expect(result.suggestedKg).toBe(45);
+  });
+
+  it('does not bridge from an over-cap set to the cap itself', () => {
+    const history = [
+      ...session('s0', '2026-11-19', [{ weightKg: 45, reps: 6, rir: 2 }]),
+      ...session('s1', '2026-11-26', [
+        { weightKg: 50, reps: 3, rir: 0 },
+        { weightKg: 45, reps: 6, rir: 2 },
+      ]),
+    ];
+    const result = suggestProgression({ ladder: CHOP, ...chop, history, capKg: 45 });
+    expect(result.backOffKg).toBeUndefined();
+    expect(result.suggestedKg).toBe(45);
+  });
+
+  it('still steps up to the cap from below it', () => {
+    const history = session('s1', '2026-11-26', [{ weightKg: 40, reps: 6, rir: 2 }]);
+    const result = suggestProgression({ ladder: CHOP, ...chop, history, capKg: 45 });
+    expect(result.outcome).toBe('increase');
+    expect(result.suggestedKg).toBe(45);
+  });
+
+  it('keeps the rack\'s own ceiling wording when the cap is above the rack', () => {
+    const top = CHOP.at(-1) as number;
+    const history = session('s1', '2026-11-26', [{ weightKg: top, reps: 6, rir: 2 }]);
+    const result = suggestProgression({ ladder: CHOP, ...chop, history, capKg: top + 50 });
+    expect(result.outcome).toBe('ceiling');
+  });
+});

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/db';
 import type { BlockExercise, DaySlot, Exercise, SetLog } from '../db/types';
 import { CABLE_STACK_KG, STATION_LABEL } from '../db/seed/exercises';
@@ -16,9 +17,11 @@ import {
 import {
   clearActiveSession,
   readActiveSession,
+  readExerciseCaps,
   readExerciseNotes,
   readInventory,
   writeActiveSession,
+  writeExerciseCap,
 } from '../db/settings';
 import { hasLoadTranslation } from '../lib/load';
 import { DEFAULT_INVENTORY, barWeightFor, ladderFor, type Inventory } from '../lib/loadable';
@@ -64,6 +67,7 @@ function outcomeColor(outcome: Progression['outcome']): string {
     case 'hold_review':
       return 'var(--color-warn)';
     case 'ceiling':
+    case 'capped':
       return 'var(--color-volume)';
     default:
       return 'var(--color-text-dim)';
@@ -126,6 +130,9 @@ export function SessionScreen({
   const [allHistory, setAllHistory] = useState<Record<string, HistorySet[]>>({});
   const [inventory, setInventory] = useState<Inventory>(DEFAULT_INVENTORY);
   const [exerciseNotes, setExerciseNotes] = useState<Record<string, string>>({});
+  /* Live, so capping from the coaching line (or the exercise sheet) changes
+     the advice on the spot rather than on the next visit. */
+  const exerciseCaps = useLiveQuery(() => readExerciseCaps(), [], {} as Record<string, number>);
   const [plan, setPlan] = useState<BlockPlan | undefined>(undefined);
   const [golfDates, setGolfDates] = useState<{ date: string }[]>([]);
   const [dismissed, setDismissed] = useState<string[]>([]);
@@ -697,8 +704,16 @@ export function SessionScreen({
           // Only a bar takes microplates; a stack or a dial has fixed steps.
           plates: activeExercise.station === 'free_bar' || activeExercise.station === 'smith',
           perSide: isPerSide(activeExercise),
+          capKg: exerciseCaps[activeExercise.id],
         })
       : undefined;
+  /* "Go up" on a loaded lift is the one piece of advice the lifter can veto
+     from experience: past a point more weight changes the movement. */
+  const canCap =
+    suggestion?.outcome === 'increase' &&
+    suggestion.lastKg !== undefined &&
+    activeExercise?.loadMode !== 'bodyweight' &&
+    activeExercise?.loadMode !== 'rpe_only';
 
   /*
    * What a bare tick logs for each set: the suggested weight if there is
@@ -999,34 +1014,50 @@ export function SessionScreen({
             {/* The coaching line: a tag and a sentence. Tapping it fills
                 every unlogged set with the suggested load. */}
             {suggestion && (
-              <button
-                type="button"
-                onClick={() => applySuggestion(activeExercise.id, suggestion)}
-                className="mt-3 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
-                style={{ background: `color-mix(in oklab, ${outcomeColor(suggestion.outcome)} 12%, transparent)` }}
-              >
-                <span
-                  className="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-extrabold tracking-wide uppercase text-bg"
-                  style={{ background: outcomeColor(suggestion.outcome) }}
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => applySuggestion(activeExercise.id, suggestion)}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
+                  style={{ background: `color-mix(in oklab, ${outcomeColor(suggestion.outcome)} 12%, transparent)` }}
                 >
-                  {OUTCOME_LABEL[suggestion.outcome]}
-                </span>
-                <span className="min-w-0 flex-1 text-[13px] leading-snug font-medium">
-                  {suggestion.suggestedKg !== undefined && (
-                    <b className="font-semibold">
-                      {suggestion.backOffKg !== undefined
-                        ? `${kg(suggestion.suggestedKg)} kg × 1 set, then ${kg(suggestion.backOffKg)} kg.`
-                        : `${activeExercise.loadMode === 'band' ? `${kg(suggestion.suggestedKg)} band` : `${kg(suggestion.suggestedKg)} kg`} × ${rangeLabel(activeExercise, repLow, repHigh)}.`}{' '}
-                    </b>
-                  )}
-                  {suggestion.reason}
-                  {suggestion.microplateNote && (
-                    <span className="block text-[11.5px]" style={{ color: 'var(--color-warn)' }}>
-                      {suggestion.microplateNote}
-                    </span>
-                  )}
-                </span>
-              </button>
+                  <span
+                    className="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-extrabold tracking-wide uppercase text-bg"
+                    style={{ background: outcomeColor(suggestion.outcome) }}
+                  >
+                    {OUTCOME_LABEL[suggestion.outcome]}
+                  </span>
+                  <span className="min-w-0 flex-1 text-[13px] leading-snug font-medium">
+                    {suggestion.suggestedKg !== undefined && (
+                      <b className="font-semibold">
+                        {suggestion.backOffKg !== undefined
+                          ? `${kg(suggestion.suggestedKg)} kg × 1 set, then ${kg(suggestion.backOffKg)} kg.`
+                          : `${activeExercise.loadMode === 'band' ? `${kg(suggestion.suggestedKg)} band` : `${kg(suggestion.suggestedKg)} kg`} × ${rangeLabel(activeExercise, repLow, repHigh)}.`}{' '}
+                      </b>
+                    )}
+                    {suggestion.reason}
+                    {suggestion.microplateNote && (
+                      <span className="block text-[11.5px]" style={{ color: 'var(--color-warn)' }}>
+                        {suggestion.microplateNote}
+                      </span>
+                    )}
+                  </span>
+                </button>
+                {/* The veto, one tap from the advice it vetoes. Caps at the
+                    weight just done well; the ⓘ sheet tunes or removes it. */}
+                {canCap && suggestion.lastKg !== undefined && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      tap();
+                      void writeExerciseCap(activeExercise.id, suggestion.lastKg);
+                    }}
+                    className="mt-1 w-full px-1 py-1 text-right text-[12px] font-medium text-text-dim"
+                  >
+                    Can&rsquo;t go heavier with good form? Make {kg(suggestion.lastKg)} kg my max
+                  </button>
+                )}
+              </div>
             )}
 
             <div className="mt-3 flex flex-col gap-1.5">

@@ -530,3 +530,23 @@ describe('the bar on the rack', () => {
     expect(screen.queryByText('· bar 20 kg')).toBeNull();
   });
 });
+
+describe('capping an exercise at the heaviest it goes with good form', () => {
+  it('turns "go up" into "at max" from the coaching line itself', async () => {
+    const block = await seedBlock();
+    await db.session.put({ id: 'last', blockId: block.id, daySlot: 'A', date: shiftIso(todayIso(), -7) });
+    await db.setLog.bulkPut(
+      [1, 2, 3].map((setNo) => ({ sessionId: 'last', exerciseId: SQUAT, setNo, weightKg: 80, reps: 10, rir: 2 })),
+    );
+    const { ui } = await openProgrammedDay();
+
+    // Ten clean reps at RIR 2 is a step up, and the veto sits right under it.
+    expect(await screen.findByText('go up')).toBeTruthy();
+    await ui.click(await screen.findByRole('button', { name: /Make 80 kg my max/ }));
+
+    expect(await screen.findByText('at max')).toBeTruthy();
+    expect(screen.queryByText('go up')).toBeNull();
+    expect(screen.getByText(/80 kg is your max with good form/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /my max/ })).toBeNull();
+  });
+});

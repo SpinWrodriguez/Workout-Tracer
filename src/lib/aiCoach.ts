@@ -20,7 +20,7 @@
 import { db } from '../db/db';
 import { MUSCLE_BY_ID } from '../db/seed/muscles';
 import type { Exercise, MuscleId, SetLog } from '../db/types';
-import { readAiInstructions, readCoachMemory, readTraining } from '../db/settings';
+import { readAiInstructions, readCoachMemory, readExerciseCaps, readTraining } from '../db/settings';
 import { streamConversation, type AskUsage } from './askModel';
 import { COACH_TOOLS, runCoachTool } from './coachTools';
 import { daysBetween, shiftIso, todayIso, weekStart } from './format';
@@ -62,6 +62,7 @@ Then:
 The app's own numbers, so you never have to guess where one came from:
 
 - maxRpe is the hardest a working set should be, set by the lifter in Settings: 8 leaves two reps in reserve, 9 leaves one, 10 is failure. It caps what the generator builds and what they should be doing, so a set logged at RIR 0 under a ceiling of 8 is worth naming.
+- lifter.maxWithGoodForm lists exercises the lifter capped because heavier breaks the movement. Never suggest above it; progress those with tempo, pauses, position or a harder variation.
 - weeklySetTarget is a whole-week total of working sets across all muscles. The lifter sets it themselves with a stepper in Settings, in steps of 3. Nothing derives it from their recovery, their history or their goals. The generator builds weeks within 20% of it, and the validator rejects a week outside that band.
 - week is the week they are LOOKING AT, not always the current one — the Program screen has arrows and planning next week from this one is normal. week.viewing says which. When it is not the current week, "this week" in their question means that week, its workouts are a plan rather than a record, setsLogged of 0 means nothing has happened in it yet rather than that they skipped everything, and you say which week you mean.
 - plan, when present, is the fixed programme they follow: workouts in order, repeated for a set number of weeks, and whatever day they train they do the next one. plan.next is what they do next; plan.weekOf says how far in. plan.today is what the app shows for today, moved days included: name that, never another. The dates on week.workouts are a forecast from their usual days, not bookings, except a day they moved. Each workout is done once a week; a second copy they place is a catch-up (catchUp on the row), one a week. A skipped day drops nothing: it pushes the plan on. plan.behind is how many workouts run on past plan.ends, two weeks over at most; plan.dropped will not fit even then. Judge the week by the order and what was logged. Do not propose reordering, swapping or adding workouts while a plan runs unless asked, and say they are ill or tired only when they or memory said so.
@@ -186,7 +187,7 @@ export async function buildCoachContext(
   const from = weekStart(weekOf ?? today);
   const currentWeek = from === weekStart(today);
 
-  const [training, instructions, memory, plan, sessions, weight, rounds, activities] = await Promise.all([
+  const [training, instructions, memory, plan, sessions, weight, rounds, activities, caps] = await Promise.all([
     readTraining(),
     readAiInstructions(),
     readCoachMemory(),
@@ -210,6 +211,7 @@ export async function buildCoachContext(
       .where('date')
       .between(shiftIso(todayIso(), -30), shiftIso(todayIso(), 1), true, false)
       .toArray(),
+    readExerciseCaps(),
   ]);
 
   /* This week's sets, by way of this week's sessions. Queried by session id
@@ -238,6 +240,18 @@ export async function buildCoachContext(
            number to be answered against rather than a guess. */
         maxRpe: training.maxRpe,
         sessionMinutes: training.sessionMinutes,
+        /* Weights they have said an exercise cannot go past with good form.
+           Without these the coach reads clean reps at RIR 2 and says "go
+           heavier" — the same advice the lifter already vetoed on the
+           workout screen. */
+        ...(Object.keys(caps).length > 0
+          ? {
+              maxWithGoodForm: Object.entries(caps).map(([id, kg]) => ({
+                exercise: byId.get(id)?.name ?? id,
+                kg,
+              })),
+            }
+          : {}),
         /* Their own words, from Settings. Last so it cannot be mistaken for
            one of the app's own facts. */
         notes: instructions || undefined,
