@@ -204,7 +204,9 @@ describe('food data clean-up on load', () => {
   });
 
   it('totals a meal, skipping catalogue "skip" entries', () => {
-    expect(sumSlot([item('A', 100), item('B', 50)])).toEqual({ k: 150, p: 20, c: 20, f: 10 });
+    // 's_skip' is a catalogue "skip" entry: the title promises it is left out, so include one
+    expect(sumSlot([item('A', 100), 's_skip', item('B', 50)])).toEqual({ k: 150, p: 20, c: 20, f: 10 });
+    expect(sumSlot(['s_skip'])).toEqual({ k: 0, p: 0, c: 0, f: 0 });
     expect(one(item('A', 1)).n).toBe('A');
   });
 });
