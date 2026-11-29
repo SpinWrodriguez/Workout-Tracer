@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { UpdateToast } from './components/UpdateToast';
 import { trackScreenAngle } from './lib/portrait';
 import './index.css';
 
@@ -13,5 +14,7 @@ trackScreenAngle();
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>
     <App />
+    {/* Outside App so it shows on every screen, a workout included. */}
+    <UpdateToast />
   </StrictMode>,
 );

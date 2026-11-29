@@ -39,7 +39,10 @@ export default defineConfig(() => ({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      /* 'prompt', not 'autoUpdate': a new build waits until UpdateToast is
+         tapped, so it is visible that one is there and it lands on a tap
+         rather than on some later reopen nobody can see. */
+      registerType: 'prompt',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Workout Tracer',

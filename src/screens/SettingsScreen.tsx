@@ -184,8 +184,8 @@ export function SettingsScreen() {
           <span className="text-[13px] font-medium tabular-nums">{__BUILD_ID__}</span>
         </div>
         <p className="mt-2 text-[12px] leading-snug font-medium text-text-dim">
-          Cached for offline use, so updates land on the next open. Not the build you expect?
-          Close the app fully and reopen.
+          Cached for offline use. When a new build is out, an &ldquo;Update available&rdquo;
+          button appears at the top &mdash; tap it to load it.
         </p>
 
         <h3 className="label mt-4 mb-1 block">Stored data</h3>
