@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Search, Droplets, Plus, X, Camera, History, Star, PencilLine } from 'lucide-react';
 import { T, NF, LABEL, inp, parseBasis, singularUnit } from '../constants.js';
 import { searchPastMeals } from '../pastMeals.js';
+import { photoGet } from '../db.js';
 
 const shortDate = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-AU', { day:'numeric', month:'short' });
 
@@ -55,7 +56,12 @@ export function AddItemSheet({ sheet, onOpenAnalyze, forceEditMode = false, ingr
                   const o = entry.item;
                   const photo = pastPhotoFor(entry);
                   return (
-                    <button key={`${entry.date}:${entry.slot}:${o.n}`} onClick={() => pickPastItem(o, photo)}
+                    <button key={`${entry.date}:${entry.slot}:${o.n}`} onClick={async () => {
+                        // its day's photos may still be loading: read the one we need directly
+                        let pic = photo;
+                        if (!pic && entry.idx === 0) pic = (await photoGet(`slot:${entry.date}:${entry.slot}`).catch(() => null)) || null;
+                        pickPastItem(o, pic);
+                      }}
                       style={{ width:'100%', textAlign:'left', padding:'10px 12px', border:'none',
                         borderBottom: i < pastHits.length - 1 ? `1px solid ${T.border}` : 'none',
                         background:'transparent', cursor:'pointer', display:'flex', alignItems:'center', gap:10 }}>

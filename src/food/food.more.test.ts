@@ -78,7 +78,8 @@ describe('automatic activity: the cut-over day itself', () => {
       { date: '2026-11-28', name: 'Workout A (est.)', kcal: 300, source: 'workout' },
       { date: AUTO_ACTIVITY_FROM, name: 'Workout (est.)', kcal: '250.4', source: 'workout' },
     ];
-    expect(workoutEntries(acts, [])).toEqual([{ date: AUTO_ACTIVITY_FROM, n: 'Workout', k: 250 }]);
+    // net of resting burn: 250.4 × (3.5 − 1) / 3.5 = 178.9
+    expect(workoutEntries(acts, [])).toEqual([{ date: AUTO_ACTIVITY_FROM, n: 'Workout', k: 179 }]);
   });
 
   it('activityByDate leaves out pre-cut-over workouts and future golf', () => {

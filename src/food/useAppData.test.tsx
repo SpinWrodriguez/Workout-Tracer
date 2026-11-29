@@ -19,11 +19,22 @@ import 'fake-indexeddb/auto';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const cloud = vi.hoisted(() => ({ files: [] as string[], downloads: [] as string[] }));
+const cloud = vi.hoisted(() => ({
+  files: [] as string[],
+  downloads: [] as string[],
+  uploads: [] as string[],
+  // the nutrition_data row, when a test needs one
+  row: null as Record<string, unknown> | null,
+}));
 
 vi.mock('./supabase.js', () => {
   const table = {
-    select: () => ({ eq: () => ({ single: async () => ({ data: null, error: { code: 'PGRST116' } }) }) }),
+    select: () => ({
+      eq: () => ({
+        single: async () =>
+          cloud.row ? { data: { data: structuredClone(cloud.row) }, error: null } : { data: null, error: { code: 'PGRST116' } },
+      }),
+    }),
     upsert: async () => ({ error: null }),
   };
   return {
@@ -37,9 +48,14 @@ vi.mock('./supabase.js', () => {
           }),
           download: async (path: string) => {
             cloud.downloads.push(path);
+            // like Storage: a file that isn't there comes back as an error, not a blob
+            if (!cloud.files.includes(path.split('/')[1] ?? '')) return { data: null, error: { message: 'Object not found' } };
             return { data: new Blob(['jpeg'], { type: 'image/jpeg' }), error: null };
           },
-          upload: async () => ({ error: null }),
+          upload: async (path: string) => {
+            cloud.uploads.push(path);
+            return { error: null };
+          },
           remove: async () => ({ error: null }),
         }),
       },
@@ -280,13 +296,12 @@ describe('the cloud check on sign-in', () => {
   });
 
   /*
-   * BUG: clearLocalData (sign-out) wipes the photo store but not the daily
-   * cloud-check stamp (food-photo-sync-at). FoodProvider keeps useAppData
-   * mounted across sign-out, so signing back in the same day skips the cloud
-   * check (storageSync is not forced on login) and every photo stays missing
-   * until tomorrow. src/food/hooks/useAppData.js:609 (clearLocalData) and :119.
+   * Regression (found in review, fixed): sign-out wiped the photo store but not
+   * the daily cloud-check stamp, so signing back in the same day skipped the
+   * check and every photo stayed missing until tomorrow. clearLocalData now
+   * clears the stamp.
    */
-  it.fails('signing out and back in the same day brings the photos back', async () => {
+  it('signing out and back in the same day brings the photos back', async () => {
     cloud.files = [encodeKey(key)];
     const { result, rerender } = await mount('user-1');
     await waitFor(() => expect(result.current.photos.lunch).toBeTruthy());
@@ -298,13 +313,12 @@ describe('the cloud check on sign-in', () => {
   });
 
   /*
-   * BUG: even when the cloud check does run after a sign-out (stamp older than a
-   * day), the downloaded photos of the visible week are not shown. clearLocalData
-   * empties loadedDates and calls setDay(today); when the day was already today
-   * weekDates is unchanged, so the week effect (useAppData.js:164) does not
-   * re-run, and refreshAdded (:66-72) only refreshes days in loadedDates.
+   * Regression (found in review, fixed): after a sign-out the visible week's
+   * downloaded photos were not shown when the day hadn't changed, because the
+   * week effect didn't re-run and refreshAdded only refreshed loaded days. Sign-
+   * out now bumps photoEpoch, and refreshAdded includes the visible week.
    */
-  it.fails('after sign-out, a cloud check that does run shows the visible week again', async () => {
+  it('after sign-out, a cloud check that does run shows the visible week again', async () => {
     cloud.files = [encodeKey(key)];
     const { result, rerender } = await mount('user-1');
     await waitFor(() => expect(result.current.photos.lunch).toBeTruthy());
@@ -314,5 +328,79 @@ describe('the cloud check on sign-in', () => {
     rerender({ uid: 'user-1' });
     await waitFor(async () => expect(await photoGet(key)).toBeTruthy()); // downloaded again
     await waitFor(() => expect(result.current.photos.lunch).toBeTruthy());
+  });
+});
+
+/* Fixes from the code review (2026-11-29). */
+describe('review fixes', () => {
+  const lunch = `slot:${today}:lunch`;
+  beforeEach(() => {
+    cloud.files = [];
+    cloud.downloads = [];
+    cloud.uploads = [];
+    cloud.row = null;
+  });
+
+  it('never uploads over a meal photo that only the cloud holds', async () => {
+    cloud.files = [encodeKey(lunch)];
+    // today's cloud check already ran, so the phone has not downloaded it
+    localStorage.setItem(PHOTO_SYNC_KEY, String(Date.now()));
+    const { result } = await mount('user-1');
+    expect(await photoGet(lunch)).toBeUndefined();
+    await act(async () => { await result.current.setSlotPhotoIfEmpty('lunch', 'data:image/jpeg;base64,TkVX'); });
+    // the cloud original came down instead, and nothing was uploaded over it
+    expect(String(await photoGet(lunch))).not.toContain('TkVX');
+    expect(cloud.uploads).toHaveLength(0);
+    await waitFor(() => expect(result.current.photos.lunch).toBeTruthy());
+  });
+
+  it('saves and uploads the photo when the cloud has none either', async () => {
+    localStorage.setItem(PHOTO_SYNC_KEY, String(Date.now()));
+    const { result } = await mount('user-1');
+    await act(async () => { await result.current.setSlotPhotoIfEmpty('lunch', 'data:image/jpeg;base64,TkVX'); });
+    await waitFor(async () => expect(await photoGet(lunch)).toBe('data:image/jpeg;base64,TkVX'));
+    expect(cloud.uploads).toEqual([`user-1/${encodeKey(lunch)}`]);
+  });
+
+  it('lets only one of two quick adds set the meal photo', async () => {
+    const { result } = await mount(null);
+    await act(async () => {
+      await Promise.all([
+        result.current.setSlotPhotoIfEmpty('lunch', 'data:first'),
+        result.current.setSlotPhotoIfEmpty('lunch', 'data:second'),
+      ]);
+    });
+    await waitFor(async () => expect(await photoGet(lunch)).toBe('data:first'));
+  });
+
+  it('does not bring back a photo deleted while its day was loading', async () => {
+    const { result } = await mount(null);
+    await act(async () => {
+      result.current.setSlotPhoto('lunch', 'data:x');
+      result.current.removeSlotPhoto('lunch');
+      await result.current.ensurePhotos([today], true);
+    });
+    expect(result.current.photos.lunch).toBeUndefined();
+  });
+
+  it('takes a change saved elsewhere when the app comes back, if nothing is waiting here', async () => {
+    cloud.row = { selections: { [today]: { lunch: [item('Sushi', 600)] } }, checked: { [today]: { lunch: true } } };
+    const { result } = await mount('user-1');
+    await waitFor(() => expect(result.current.eaten.k).toBe(600));
+    // the old app (or another phone) adds dinner meanwhile
+    cloud.row = { selections: { [today]: { lunch: [item('Sushi', 600)], dinner: [item('Soup', 350)] } }, checked: { [today]: { lunch: true, dinner: true } } };
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(result.current.eaten.k).toBe(950));
+  });
+
+  it('keeps an unsaved change here rather than taking the other copy', async () => {
+    cloud.row = { selections: { [today]: { lunch: [item('Sushi', 600)] } }, checked: { [today]: { lunch: true } } };
+    const { result } = await mount('user-1');
+    await waitFor(() => expect(result.current.eaten.k).toBe(600));
+    act(() => result.current.addItem('dinner', item('Steak', 500)));
+    cloud.row = { selections: { [today]: { lunch: [item('Sushi', 600)], snack: [item('Bar', 140)] } }, checked: { [today]: { lunch: true, snack: true } } };
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await act(async () => {});
+    expect(result.current.eaten.k).toBe(1100);
   });
 });

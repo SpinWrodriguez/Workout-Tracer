@@ -144,6 +144,9 @@ function Shell() {
         />
       )}
 
+      {/* Room at the end of the training screens, so the floating switch (and
+          the workout bar under it) never covers their last rows. */}
+      {isTrainTab(route.tab) && <div aria-hidden="true" className={active ? 'h-28' : 'h-12'} />}
       {isTrainTab(route.tab) && (
         <TrainSwitch
           raised={Boolean(active)}

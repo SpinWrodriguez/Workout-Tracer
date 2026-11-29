@@ -105,18 +105,20 @@ export async function storageSync(userId, { force = false, client = supabase, no
     const files = await listAllPhotos(client, userId);
     const missing = missingKeys(files.map(f => f.name), await photoKeys());
     const added = [];
+    let failed = 0;
     // a few at a time: a new phone can be missing hundreds
     for (let i = 0; i < missing.length; i += 6) {
       await Promise.all(missing.slice(i, i + 6).map(async ({ name, key }) => {
         try {
           const { data: blob } = await client.storage.from(BUCKET).download(`${userId}/${name}`);
-          if (!blob) return;
+          if (!blob) { failed++; return; }
           await photoSet(key, await blobToBase64(blob));
           added.push(key);
-        } catch {}
+        } catch { failed++; }
       }));
     }
-    try { localStorage.setItem(PHOTO_SYNC_KEY, String(now)); } catch {}
+    // only a complete check counts for the day: a failed download is retried next launch
+    if (!failed) { try { localStorage.setItem(PHOTO_SYNC_KEY, String(now)); } catch {} }
     return added;
   } catch (e) {
     console.error('[Storage] sync error:', e);
@@ -137,4 +139,23 @@ export async function storageUploadAll(userId, allPhotos) {
     uploads.push(storageUpload(userId, `meal:${id}`, photo))
   );
   await Promise.all(uploads);
+}
+
+/**
+ * One photo from the cloud backup, as a data URL, or null when it isn't there
+ * (or the cloud can't be reached). Used before a meal's first photo is saved,
+ * so an original that only the cloud holds is never uploaded over.
+ * @param {string} userId
+ * @param {string} key
+ * @param {any} [client]
+ */
+export async function storageFetch(userId, key, client = supabase) {
+  if (!userId || !client || !key) return null;
+  try {
+    const { data: blob, error } = await client.storage.from(BUCKET).download(`${userId}/${encodeKey(key)}`);
+    if (error || !blob) return null;
+    return await blobToBase64(blob);
+  } catch {
+    return null;
+  }
 }

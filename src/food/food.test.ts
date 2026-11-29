@@ -8,7 +8,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { pastMealIndex, searchPastMeals } from './pastMeals.js';
 import { AUTO_ACTIVITY_FROM, GOLF_KCAL, activityByDate, activityFor, workoutEntries } from './autoActivity.js';
-import { PHOTO_SYNC_KEY, decodeKey, encodeKey, listAllPhotos, missingKeys, storageSync } from './storage.js';
+import { PHOTO_SYNC_KEY, decodeKey, encodeKey, listAllPhotos, missingKeys, storageFetch, storageSync } from './storage.js';
 import { photoClear, photoGet, photoGetPrefix, photoKeys, photoSet } from './db.js';
 import { normalizeData } from './data.js';
 import { one, sumSlot } from './constants.js';
@@ -72,10 +72,25 @@ describe('activity that logs itself', () => {
     expect(activityFor('2026-11-30', typed, workouts, golf, today)).toEqual(typed);
   });
 
-  it('counts a golf day only once it has come, and only if golf was not typed', () => {
-    expect(activityFor('2026-12-02', [], workouts, golf, today)).toEqual([{ n: 'Golf · 18 holes', k: GOLF_KCAL, auto: 'golf' }]);
+  it('counts a planned round once its day is over, a played one from that day, never a future one', () => {
+    // planned for today: not yet (it may not happen)
+    expect(activityFor('2026-12-02', [], workouts, golf, today)).toEqual([]);
+    // planned for yesterday: counts now the day is over
+    expect(activityFor('2026-12-02', [], workouts, golf, '2026-12-03')).toEqual([{ n: 'Golf · 18 holes', k: GOLF_KCAL, auto: 'golf' }]);
+    // marked played today: counts today
+    expect(activityFor('2026-12-02', [], workouts, [{ date: '2026-12-02', status: 'played' }], today)).toEqual([{ n: 'Golf · 18 holes', k: GOLF_KCAL, auto: 'golf' }]);
     expect(activityFor('2026-12-05', [], workouts, golf, today)).toEqual([]);
-    expect(activityFor('2026-12-02', [{ n: 'Golf 9 holes', k: 500 }], workouts, golf, today)).toEqual([{ n: 'Golf 9 holes', k: 500 }]);
+  });
+
+  it('counts nine holes as half a round, and lets a typed golf entry stand instead', () => {
+    const nine = [{ date: '2026-12-01', status: 'played', holes: 9 }];
+    expect(activityFor('2026-12-01', [], [], nine, today)).toEqual([{ n: 'Golf · 9 holes', k: Math.round(GOLF_KCAL / 2), auto: 'golf' }]);
+    expect(activityFor('2026-12-01', [{ n: 'Golf 9 holes', k: 500 }], [], nine, today)).toEqual([{ n: 'Golf 9 holes', k: 500 }]);
+  });
+
+  it('does not let a typed "Golf session" hide the day\'s workout', () => {
+    const list = activityFor('2026-11-30', [{ n: 'Golf session', k: 300 }], workouts, golf, today);
+    expect(list.map((e: { n: string }) => e.n)).toEqual(['Golf session', 'Lower Body Heavy']);
   });
 
   it('keeps typed entries first, so the Remove button\'s index is the typed array\'s', () => {
@@ -84,14 +99,15 @@ describe('activity that logs itself', () => {
   });
 
   it('builds a by-date map over typed, workout and golf days', () => {
-    const map = activityByDate({ '2026-11-20': [{ n: 'Gardening', k: 250 }] }, workouts, golf, today);
+    const map = activityByDate({ '2026-11-20': [{ n: 'Gardening', k: 250 }] }, workouts, golf, '2026-12-03');
     expect(Object.keys(map).sort()).toEqual(['2026-11-20', '2026-11-30', '2026-12-01', '2026-12-02']);
   });
 
   it('names an automatic workout after the session, not its slot letter', () => {
     const acts = [{ date: '2026-11-30', name: 'Workout E (est.)', kcal: 381.6, source: 'workout' }, { date: '2026-11-30', name: 'Golf', kcal: 900, source: 'manual' }];
     const sessions = [{ date: '2026-11-30', daySlot: 'E', daySlotName: 'Lower Body Heavy' }];
-    expect(workoutEntries(acts, sessions)).toEqual([{ date: '2026-11-30', n: 'Lower Body Heavy', k: 382 }]);
+    // the Workout app's gross estimate, net of resting burn: 381.6 × 2.5 / 3.5 = 272.6
+    expect(workoutEntries(acts, sessions)).toEqual([{ date: '2026-11-30', n: 'Lower Body Heavy', k: 273 }]);
     expect(workoutEntries([{ date: '2026-11-20', name: 'Workout A (est.)', kcal: 300, source: 'workout' }], [])).toEqual([]);
   });
 });
@@ -173,6 +189,20 @@ describe('photos: the cloud check', () => {
     const bad = `u/${encodeKey('slot:2026-11-28:dinner')}`;
     const client = fakeClient([encodeKey('slot:2026-11-28:dinner'), encodeKey('slot:2026-11-29:lunch')], { failDownload: new Set([bad]) });
     expect(await storageSync('u', { client, force: true })).toEqual(['slot:2026-11-29:lunch']);
+  });
+
+  it('does not mark the day checked when a download failed, so it retries next launch', async () => {
+    const client = fakeClient([encodeKey('slot:2026-11-29:lunch')], { failDownload: new Set([`u/${encodeKey('slot:2026-11-29:lunch')}`]) });
+    await storageSync('u', { client, force: true });
+    expect(localStorage.getItem(PHOTO_SYNC_KEY)).toBeNull();
+  });
+
+  it('fetches one photo by key, and returns null when the cloud has none', async () => {
+    const client = fakeClient([encodeKey('meal:1')]);
+    expect(String(await storageFetch('u', 'meal:1', client))).toMatch(/^data:image\/jpeg;base64,/);
+    const empty = { storage: { from: () => ({ download: async () => ({ data: null, error: { message: 'Object not found' } }) }) } };
+    expect(await storageFetch('u', 'meal:2', empty)).toBeNull();
+    expect(await storageFetch(undefined as never, 'meal:1', client)).toBeNull();
   });
 
   it('does nothing without a signed-in user', async () => {

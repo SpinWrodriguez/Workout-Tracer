@@ -3,7 +3,7 @@ import { STORE, SLOTS, OPT, toArr, one, sumSlot, isSkipOnly, getDayMeta, getWeek
 import { freshData, normalizeData, extractOldPhotos } from '../data.js';
 import { photoSet, photoDel, photoClear, photoGetAll, photoGet, photoGetPrefix } from '../db.js';
 import { supabase } from '../supabase.js';
-import { storageUpload, storageDelete, storageSync, storageUploadAll } from '../storage.js';
+import { storageUpload, storageDelete, storageSync, storageUploadAll, storageFetch, PHOTO_SYNC_KEY } from '../storage.js';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db as workoutDb } from '../../db/db';
 import { AUTO_ACTIVITY_FROM, workoutEntries, activityByDate } from '../autoActivity.js';
@@ -28,19 +28,42 @@ export function useAppData(userId = null) {
      week, plus whatever days a past-meal search lists. `loadedDates` remembers
      which days are already in memory. */
   const loadedDates = useRef(new Set());
+  /* A slot photo set or removed in memory is "dirty" until its IndexedDB write
+     lands, and `touchedAt` records when it changed. A day's read then keeps the
+     memory state of any slot that is dirty or changed after the read began —
+     so a just-deleted photo cannot reappear from a stale read, and a just-added
+     one is not wiped by a forced reload. Every other slot takes the stored copy. */
+  const dirtySlots = useRef(new Set());
+  const touchedAt = useRef(new Map());
+  const touchSlot = (date, slot, write) => {
+    const k = `${date}:${slot}`;
+    touchedAt.current.set(k, Date.now());
+    dirtySlots.current.add(k);
+    write.finally(() => dirtySlots.current.delete(k));
+  };
+  const [photoEpoch, setPhotoEpoch] = useState(0);
   const ensurePhotos = useCallback(async (dates, force = false) => {
     const need = [...new Set(dates)].filter(d => d && (force || !loadedDates.current.has(d)));
     if (!need.length) return;
     need.forEach(d => loadedDates.current.add(d));
+    const startedAt = Date.now();
     try {
       const found = await Promise.all(need.map(d => photoGetPrefix(`slot:${d}:`)));
       setSlotPhotos(p => {
         const next = { ...p };
         need.forEach((d, i) => {
-          const bySlot = {};
-          Object.entries(found[i]).forEach(([key, val]) => { bySlot[key.split(':')[2]] = val; });
-          // anything set in memory since the read started wins over the stored copy
-          next[d] = { ...bySlot, ...(force ? {} : (p[d] || {})) };
+          const stored = {};
+          Object.entries(found[i]).forEach(([key, val]) => { stored[key.split(':')[2]] = val; });
+          const mem = p[d] || {};
+          const merged = {};
+          for (const slot of new Set([...Object.keys(stored), ...Object.keys(mem)])) {
+            const k = `${d}:${slot}`;
+            const memoryWins = dirtySlots.current.has(k) || (touchedAt.current.get(k) || 0) >= startedAt;
+            if (memoryWins) { if (slot in mem) merged[slot] = mem[slot]; }
+            else if (slot in stored) merged[slot] = stored[slot];
+            else if (!force && slot in mem) merged[slot] = mem[slot];
+          }
+          next[d] = merged;
         });
         return next;
       });
@@ -67,7 +90,7 @@ export function useAppData(userId = null) {
     if (!keys?.length) return;
     if (keys.some(k => k.startsWith('meal:'))) reloadMealPhotos();
     const days = [...new Set(keys.filter(k => k.startsWith('slot:')).map(k => k.split(':')[1]))]
-      .filter(d => loadedDates.current.has(d));
+      .filter(d => loadedDates.current.has(d) || visibleWeek.current.includes(d));
     if (days.length) ensurePhotos(days, true);
   }, [ensurePhotos, reloadMealPhotos]);
 
@@ -85,7 +108,7 @@ export function useAppData(userId = null) {
 
   // Load data + photos from Supabase when user logs in
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !supabase) return;
     (async () => {
       // ── text data ──
       const { data: row, error } = await supabase
@@ -98,6 +121,7 @@ export function useAppData(userId = null) {
           k => ['mon','tue','wed','thu','fri','sat','sun'].includes(k)
         );
         const normalized = normalizeData(row.data);
+        lastSynced.current = JSON.stringify(normalized);
         setData(normalized);
         try { localStorage.setItem(STORE, JSON.stringify(normalized)); } catch {}
         if (wasOldFormat) {
@@ -124,12 +148,44 @@ export function useAppData(userId = null) {
   useEffect(() => {
     if (!userId) return;
     const t = setTimeout(() => {
+      const sent = JSON.stringify(data);
       supabase.from('nutrition_data')
         .upsert({ id: userId, data })
-        .then(({ error }) => { if (error) console.error('[Supabase] save error:', error); });
+        .then(({ error }) => {
+          if (error) console.error('[Supabase] save error:', error);
+          else lastSynced.current = sent;
+        });
     }, 2000);
     return () => clearTimeout(t);
   }, [data, userId]);
+
+  /* The document is saved whole, so a copy that went stale while the app sat in
+     the background would overwrite whatever changed meanwhile (during the merge
+     the old Nutrition app may still be open on the same phone). On coming back,
+     re-read the row: if it changed elsewhere and nothing is waiting to be saved
+     here, take it. If both changed, this copy is kept and saved, as before. */
+  const lastSynced = useRef(null);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  useEffect(() => {
+    if (!userId || !supabase) return;
+    const pull = async () => {
+      if (document.visibilityState !== 'visible' || lastSynced.current == null) return;
+      try {
+        const { data: row, error } = await supabase.from('nutrition_data').select('data').eq('id', userId).single();
+        if (error || !row?.data) return;
+        const remote = normalizeData(row.data);
+        const remoteJson = JSON.stringify(remote);
+        const localPending = JSON.stringify(dataRef.current) !== lastSynced.current;
+        if (remoteJson !== lastSynced.current && !localPending) {
+          lastSynced.current = remoteJson;
+          setData(remote);
+        }
+      } catch {}
+    };
+    document.addEventListener('visibilitychange', pull);
+    return () => document.removeEventListener('visibilitychange', pull);
+  }, [userId]);
 
   // Load photos from IndexedDB; run one-time migration of old localStorage photos
   useEffect(() => {
@@ -160,8 +216,10 @@ export function useAppData(userId = null) {
   /* ── derived week ── */
   const weekStart = useMemo(() => getWeekStart(day), [day]);
   const weekDates = useMemo(() => getWeekDates(weekStart), [weekStart]);
-  // the week on screen brings its own photos
-  useEffect(() => { ensurePhotos(weekDates); }, [weekDates, ensurePhotos]);
+  // the week on screen brings its own photos (and again after a sign-out empties memory)
+  const visibleWeek = useRef([]);
+  visibleWeek.current = weekDates;
+  useEffect(() => { ensurePhotos(weekDates); }, [weekDates, ensurePhotos, photoEpoch]);
 
   const prevWeek = () => setDay(shiftISO(day, -7));
   const nextWeek = () => setDay(shiftISO(day, 7));
@@ -443,7 +501,7 @@ export function useAppData(userId = null) {
 
   const setSlotPhoto = (slotKey, photo) => {
     const idbKey = `slot:${day}:${slotKey}`;
-    photoSet(idbKey, photo).catch(() => {});
+    touchSlot(day, slotKey, photoSet(idbKey, photo).catch(() => {}));
     storageUpload(userId, idbKey, photo);
     setSlotPhotos(p => ({ ...p, [day]: { ...(p[day] || {}), [slotKey]: photo } }));
   };
@@ -452,15 +510,31 @@ export function useAppData(userId = null) {
   // chicken). Adds go through this; only an explicit re-analysis of the first item overwrites.
   // Checks the phone's store, not just what is loaded, so a photo of a day whose
   // photos are still loading is never overwritten.
+  /* Adds keep the meal's first photo (a Coke after the chicken never replaces
+     it). "Empty" is checked in memory, then on the phone, then in the cloud
+     backup: on a new phone, or before the background check has run, the phone
+     can be empty while the cloud holds the meal's photo, and uploading over it
+     would replace that original. One check per slot at a time, so two quick
+     adds cannot both pass. If the cloud cannot be reached, the photo is kept
+     locally and uploaded as before. */
+  const ifEmptyBusy = useRef(new Set());
   const setSlotPhotoIfEmpty = async (slotKey, photo) => {
-    if ((slotPhotos[day] || {})[slotKey]) return;
-    try { if (await photoGet(`slot:${day}:${slotKey}`)) { ensurePhotos([day], true); return; } } catch {}
-    setSlotPhoto(slotKey, photo);
+    const key = `slot:${day}:${slotKey}`;
+    if ((slotPhotos[day] || {})[slotKey] || ifEmptyBusy.current.has(key)) return;
+    ifEmptyBusy.current.add(key);
+    try {
+      if (await photoGet(key).catch(() => null)) { ensurePhotos([day], true); return; }
+      const remote = userId ? await storageFetch(userId, key) : null;
+      if (remote) { await photoSet(key, remote); ensurePhotos([day], true); return; }
+      setSlotPhoto(slotKey, photo);
+    } finally {
+      ifEmptyBusy.current.delete(key);
+    }
   };
 
   const removeSlotPhoto = (slotKey) => {
     const idbKey = `slot:${day}:${slotKey}`;
-    photoDel(idbKey).catch(() => {});
+    touchSlot(day, slotKey, photoDel(idbKey).catch(() => {}));
     storageDelete(userId, idbKey);
     setSlotPhotos(p => {
       const dp = { ...(p[day] || {}) }; delete dp[slotKey];
@@ -613,6 +687,10 @@ export function useAppData(userId = null) {
     setSlotPhotos({});
     setMealPhotos({});
     loadedDates.current.clear();
+    // the phone's copy is gone, so the next sign-in must run the cloud check,
+    // and the visible week must be read again even if the day doesn't change
+    try { localStorage.removeItem(PHOTO_SYNC_KEY); } catch {}
+    setPhotoEpoch(e => e + 1);
     setDay(localDateISO());
   };
 
