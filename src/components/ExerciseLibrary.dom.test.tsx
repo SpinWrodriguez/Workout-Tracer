@@ -60,8 +60,13 @@ describe('the exercise list in Settings', () => {
     draw(<ExerciseLibrary onClose={vi.fn()} />);
     const ui = user();
     await ui.click(await rowOf('Smith squat'));
-    await ui.click(await screen.findByRole('button', { name: 'Retire this exercise' }));
-    await screen.findByRole('button', { name: 'Bring it back' });
+    /* The sheet's buttons wait on a live query. The CI runner is about half a
+       laptop's speed and, with the Food suites added (2026-11-29), took 1.6 s
+       here against findBy's 1 s default, so these waits get the same slack
+       the draft-saving tests already have. */
+    const slow = { timeout: 5000 };
+    await ui.click(await screen.findByRole('button', { name: 'Retire this exercise' }, slow));
+    await screen.findByRole('button', { name: 'Bring it back' }, slow);
     // The sheet's own Close is the last one: it sits above the list.
     await ui.click(screen.getAllByRole('button', { name: 'Close' }).at(-1) as HTMLElement);
     await waitFor(async () => {

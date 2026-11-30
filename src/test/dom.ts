@@ -25,7 +25,7 @@
 
 import 'fake-indexeddb/auto';
 
-import { cleanup, render, type RenderResult } from '@testing-library/react';
+import { cleanup, configure, render, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, vi } from 'vitest';
@@ -34,6 +34,15 @@ import { EXERCISES } from '../db/seed/exercises';
 import { seedDatabase } from '../db/seed';
 import { DEFAULT_BLOCK_ID } from '../db/seed';
 import type { Block, BlockExercise, DaySlot, Exercise } from '../db/types';
+
+/*
+ * findBy* / waitFor give up after 1 s by default. Most screens here wait on a
+ * Dexie live query, and the CI runner is about half a laptop's speed: with the
+ * Food suites added (2026-11-29) one of them took 1.6 s there and failed the
+ * deploy while passing locally. 4 s is the slack the draft-saving tests already
+ * use. A test that is truly stuck still fails, just later.
+ */
+configure({ asyncUtilTimeout: 4000 });
 import { writePlan, writeSchedule, type BlockSchedule } from '../lib/program';
 
 /*
