@@ -32,6 +32,7 @@ import type { Exercise, MovementPattern, MuscleId, SetLog } from '../db/types';
 import { effectiveKg } from './load';
 import { estimate1RM } from './stats';
 import { isTimed } from './repUnit';
+import { foodLog } from './crossCoach';
 
 /*
  * The patterns, listed here rather than imported: this is the enum the model
@@ -132,6 +133,21 @@ export const COACH_TOOLS: unknown[] = [
     },
   },
   {
+    name: 'food_log',
+    description:
+      'What the lifter ate, from the Food side of the app: one day, or up to 14 days ' +
+      'ending on it, meal by meal with each item\'s kcal and macros, the day\'s eaten ' +
+      'totals, and their targets. Meals not marked eaten are a plan, not food eaten. ' +
+      'Use it when a question needs more than the food summary in the context.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        date: { type: 'string', description: 'The last day to return, YYYY-MM-DD. Defaults to today.' },
+        days: { type: 'integer', description: 'How many days ending on date, 1 to 14. Defaults to 1.' },
+      },
+    },
+  },
+  {
     name: 'save_memory',
     description:
       'Save one short note to your own long-term memory. The note is stored with ' +
@@ -160,6 +176,7 @@ export const COACH_TOOL_NAMES = [
   'exercise_detail',
   'exercise_history',
   'session_detail',
+  'food_log',
   'save_memory',
 ];
 
@@ -433,6 +450,10 @@ export async function runCoachTool(
     }
     if (name === 'session_detail') {
       return { content: JSON.stringify(await sessionDetail(exercises, input)), isError: false };
+    }
+    if (name === 'food_log') {
+      const out = foodLog(input);
+      return { content: JSON.stringify(out), isError: 'error' in out };
     }
     if (name === 'save_memory') {
       return await saveMemory(input);

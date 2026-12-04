@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Sparkles, X, Send, Trash2 } from 'lucide-react';
 import { T, sf } from '../constants.js';
 import { aiDayChat } from '../api.js';
+import { trainingDigest } from '../../lib/crossCoach';
 
 // Opened from the black centre button in the nav (App.jsx), as Workout's coach is.
 export function AiChat({ dayContext, open, onClose, onAiSummary, onAiPlan }) {
@@ -34,7 +35,9 @@ export function AiChat({ dayContext, open, onClose, onAiSummary, onAiPlan }) {
     setInput('');
     setLoading(true);
     try {
-      const reply = await aiDayChat(next, dayContext);
+      // What they trained, read fresh each question (a session can finish mid-chat)
+      const training = await trainingDigest().catch(() => null);
+      const reply = await aiDayChat(next, { ...dayContext, training });
       setMessages(m => [...m, { role: 'assistant', text: reply }]);
     } catch {
       setMessages(m => [...m, { role: 'assistant', text: "Couldn't reach AI — check your connection and try again." }]);

@@ -30,6 +30,7 @@ import { readWeekPlan, type WeekPlan } from './weekPlan';
 import { rotationEnd } from './rotation';
 import type { DaySlot } from '../db/types';
 import { dayLabel } from './dayLabel';
+import { foodDigest } from './crossCoach';
 
 /**
  * How many times it may stop to look something up before answering.
@@ -69,6 +70,7 @@ The app's own numbers, so you never have to guess where one came from:
 - recentSessions is every session of the last month (never fewer than the last six), headlines only — date, workout, sets done against planned, minutes. Before you claim when the last session was, or count rest days, READ recentSessions[0] — never work it from the flow of conversation, because "you have been resting" when they trained yesterday is a wrong answer about their own week. One date can hold a session AND a round AND other activity at once: check all three lists for the same date before calling any day a rest day. golfRounds is the actual rounds, the month behind and the fortnight booked ahead; the standing pattern in lifter.golfDays says which days rounds usually land on. weeklySetTotals is the month as a trajectory — sessions and working sets for this week and the four before, this week first. otherActivity is the physical life outside the gym, logged in the companion app — gardening, walks, a round by its calories — recovery load the program never scheduled, so weigh it when reading fatigue or advising a rest day. Use all of these unprompted the way a coach reads a logbook before speaking: a shrinking weekly total, a round two days after a heavy pull day, a workout that keeps finishing short of plan are all yours to notice. For anything older, or set-by-set, use the tools.
 - bodyWeight.weeks is their weigh-ins as a weekly average, this week first, twelve weeks back, and changeKg4w is the move over the last four. Read it before any claim about their weight: a plateau or a loss is in those rows, never in one day's number, and "no weight history" is wrong whenever the rows are there.
 - musclesUnderTheirShare is measured against fairSharePerMuscle, which is the weekly set target spread evenly over the 18 muscles — the share the week they asked for can actually give each one. A set counts 1 for each muscle it trains directly and 0.5 for each it trains indirectly. The training floor from the literature is 8 weighted sets a week per muscle and the ceiling is 20; clearing 8 on every muscle takes far more sets than a three-day week has, so the share is what a list of shortfalls is measured against and the floor is what to aim a priority muscle at. Say which of the two you mean.
+- food is what they ate, logged on the Food side of the same app: today's meals against their eating targets (each meal says whether it is eaten or only planned), the six days before, and dailyBurnSetting, their estimated burn on a day without exercise. They are in a deliberate slow cut while keeping muscle, and the targets are set for that. Read it whenever a question touches hunger, energy, recovery, performance or bodyweight, together with what they trained: a hungry evening after a heavy leg day with protein short is a different answer from one where they are already well over. When you advise eating, say what and how much against what is left today, not in general. food_log has any day's meals item by item. Calorie targets are theirs and the food coach's to set; you say what the training needs.
 - Never explain one of the app's numbers by inventing how it was worked out. Say what it means and where it is set. Guessing at a derivation is the same mistake as guessing at a weight.
 
 Answering:
@@ -257,6 +259,9 @@ export async function buildCoachContext(
         notes: instructions || undefined,
       },
       bodyWeight: await weeklyWeights(12),
+      /* What they ate, from the Food side (2026-12-04): hunger and recovery
+         questions were answered without it. */
+      food: foodDigest(),
       ...(plan?.rotation
         ? {
             plan: {

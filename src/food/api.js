@@ -155,6 +155,17 @@ export async function aiDayChat(messages, ctx) {
   }).join('\n');
   const histRows = (ctx.recentExercise || []).map(r => `${r.date}: ${r.entries.map(e => `${e.n} ${e.k}`).join(' + ')}`).join('\n');
   const markerLines = (ctx.markers || []).map(m => `${m.date}: ${m.label}`).join('; ') || 'none';
+  const tr = ctx.training;
+  const trainingBlock = tr ? [
+    ...(tr.sessions.length ? tr.sessions.map(s =>
+      `${s.weekday} ${s.date} (${s.when}): ${s.workout}${s.minutes ? `, ${s.minutes} min` : ''}, ${s.setsDone}${s.setsPlanned ? ` of ${s.setsPlanned}` : ''} working sets` +
+      `${s.muscles.length ? ` · muscles (sets): ${s.muscles.join(', ')}` : ''}${s.exercises?.length ? ` · ${s.exercises.join(', ')}` : ''}`)
+      : ['No gym sessions in the last 7 days.']),
+    ...(tr.golf.length ? [`Golf: ${tr.golf.map(r => `${r.weekday} ${r.date} (${r.when}) ${r.status}${r.holes ? ` ${r.holes} holes` : ''}`).join('; ')}`] : []),
+    ...(tr.plan?.today ? [`Still to train today: ${tr.plan.today}`] : []),
+    ...(tr.plan?.next ? [`Next workout in the plan: ${tr.plan.next}`] : []),
+    ...(tr.notes.length ? [`Training coach's saved notes: ${tr.notes.map(n => `${n.on}: ${n.note}`).join(' | ')}`] : []),
+  ].join('\n') : '';
 
   const system = `You are the user's personal coach inside their meal-tracking app: an experienced sports dietitian and strength coach. The user is one adult in Australia who lifts weights, plays golf on weekends, tracks every meal, and is in a deliberate slow cut while keeping muscle. They asked for you to be strict, honest and blunt rather than friendly and agreeable.
 
@@ -172,6 +183,7 @@ HOW TO READ THE DATA
 - Items marked "eyeballed" were estimated from a photo (roughly ±25%); weighed items are within a few percent.
 - Weight: judge by the 7-day average and the 4-week rate. The listed water-shift events (creatine, new training block) hold water for weeks and make the scale under-read fat loss.
 - Weekday vs weekend averages and the week's deficit tell you where the plan actually leaks.
+- TRAINING comes from the training side of the same app: each gym session of the last week with how long it ran, its working sets and the muscles they hit, golf either side of today, what the plan has next, and notes the training coach was asked to keep (injuries, intentions). Use it to read hunger, energy and recovery: what they did today and yesterday, and what they need to be ready for tomorrow. Its calories are already in the exercise lines; never count them twice.
 
 TODAY — ${ctx.dayName}, about ${ctx.hour}:00
 Targets: ${g.kcal} kcal · ${g.protein}g P · ${g.carbs}g C · ${g.fat}g F (focus: ${g.focus}). Daily burn setting (excl. exercise): ${g.maintenance || 2000} kcal.
@@ -181,7 +193,7 @@ Exercise today: ${exLines}${exK ? ` = ${exK} kcal` : ''}
 NET today so far: ${burn} burn + ${exK} exercise − ${ctx.eaten.k} eaten = ${netToday} kcal ${netToday >= 0 ? 'deficit' : 'surplus'}
 Meals:
 ${slotLines}
-
+${trainingBlock ? `\nTRAINING, THE LAST 7 DAYS AND WHAT IS NEXT\n${trainingBlock}\n` : ''}
 THIS WEEK, DAY BY DAY (deficit = burn + exercise − eaten)
 ${dayRows || 'nothing logged yet'}
 ${histRows ? `\nEXERCISE, THE TWO WEEKS BEFORE THIS ONE\n${histRows}` : ''}
