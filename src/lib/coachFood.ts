@@ -22,7 +22,7 @@ import { shiftIso, todayIso, weekStart } from './format';
 import { WEEKDAY_LABEL, weekdayOf } from './golf';
 import { SLOTS, STORE, one, sumSlot, toArr } from '../food/constants.js';
 import { normalizeData } from '../food/data.js';
-import { AUTO_ACTIVITY_FROM, activityByDate, workoutEntries } from '../food/autoActivity.js';
+import { AUTO_ACTIVITY_FROM, GOLF_KCAL, activityByDate, workoutEntries } from '../food/autoActivity.js';
 
 const weekday = (iso: string): string => WEEKDAY_LABEL[weekdayOf(iso)];
 const round = (n: number) => Math.round(n);
@@ -243,8 +243,9 @@ export function foodSummary(doc: FoodDoc, activity: ActivityByDate, today = toda
       };
     })(),
     ...(lastWaist
-      ? { waist: { cm: lastWaist.cm, on: lastWaist.date, ...(waistPrev ? { change4wCm: round1(lastWaist.cm - waistPrev.cm) } : {}) } }
+      ? { waist: { cm: lastWaist.cm, on: lastWaist.date, ...(waist.length > 1 ? { previous: `${waist[waist.length - 2]!.cm} cm on ${waist[waist.length - 2]!.date}` } : {}), ...(waistPrev ? { change4wCm: round1(lastWaist.cm - waistPrev.cm) } : {}) } }
       : {}),
+    golfRound: `${GOLF_KCAL} kcal for 18 holes walking, net of resting burn (the app's figure); a round is about four hours on foot`,
     waterShiftEvents: (doc.markers ?? []).map((m) => `${m.date} (${Math.round((Date.parse(today) - Date.parse(m.date)) / 604_800_000)} weeks ago): ${m.label}`),
   };
 }
@@ -378,7 +379,7 @@ export function foodCheck(input: unknown, doc: FoodDoc, activity: ActivityByDate
   const list = Array.isArray(rec.foods) ? rec.foods : [];
   if (!list.length) return { error: 'food_check needs `foods`: a list of foods to add.' };
   const library = doc.savedMeals ?? [];
-  const added: { name: string; servings: number; kcal: number; protein: number; carbs: number; fat: number; from: string }[] = [];
+  const added: { name: string; per?: string; servings: number; kcal: number; protein: number; carbs: number; fat: number; from: string }[] = [];
   for (const raw of list) {
     const f = asRecord(raw);
     const servings = typeof f.servings === 'number' && f.servings > 0 ? f.servings : 1;
@@ -386,7 +387,7 @@ export function foodCheck(input: unknown, doc: FoodDoc, activity: ActivityByDate
     const saved = library.find((m) => m.n.toLowerCase() === name.toLowerCase());
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
     if (saved) {
-      added.push({ name: saved.n, servings, kcal: saved.k * servings, protein: saved.p * servings, carbs: saved.c * servings, fat: saved.f * servings, from: 'saved library' });
+      added.push({ name: saved.n, ...(saved.per ? { per: saved.per } : {}), servings, kcal: saved.k * servings, protein: saved.p * servings, carbs: saved.c * servings, fat: saved.f * servings, from: 'saved library' });
     } else if (num(f.kcal) !== undefined) {
       added.push({ name: name || 'food', servings, kcal: num(f.kcal)! * servings, protein: (num(f.protein) ?? 0) * servings, carbs: (num(f.carbs) ?? 0) * servings, fat: (num(f.fat) ?? 0) * servings, from: 'your figures' });
     } else {
