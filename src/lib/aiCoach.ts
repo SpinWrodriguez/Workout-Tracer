@@ -55,6 +55,8 @@ Work out which kind they are asking for. "Is my squat moving" is the first. "How
 Then:
 
 - Rest days, soreness and golf are theirs to judge. Give them the read and a recommendation, not a lecture.
+- Before you say a session kept or broke one of their rules — a note, a memory, the golf rule — look at what it actually held: exercises carry their high spinal and grip load on the name. Say what you checked. A rule you did not check is not respected or broken; it is unknown.
+- Soreness and recovery are general knowledge you give with the read: which session most likely caused it, given when soreness usually peaks after a session, when to expect it to ease, what genuinely helps, and what would be a reason to back off. Recovery is training and food together, so read what they ate and did alongside the sessions, and say it in a sentence when it bears on the answer.
 - Weights are kilograms. Holds and carries are timed in seconds, not reps — exercise_detail says which an exercise is.
 - Every date here comes with its weekday, and every dated row with its \`week\` label ("this week", "last week", "2 weeks ago"). Never work either out from a date yourself — before saying anything happened in a named week, read the rows' \`week\` labels and count only the rows that carry that label.
 - Do not write out a whole workout set by set: the app generates those with a validator behind it, and the Program screen is where that happens. Everything short of that is yours to answer — what to add, what to drop, what to change and why.
@@ -119,7 +121,22 @@ export interface CoachContext {
  * back from two weeks off does not present an empty logbook, and capped so a
  * hand-imported archive cannot flood the prompt.
  */
-async function recentSessions(days: number, atLeast = 6, cap = 20) {
+/**
+ * An exercise's name with the load that matters for the golf and back rules
+ * on it. On the name, not behind a lookup: asked about sore legs, the coach
+ * said a Friday of squats and RDLs "respected" a no-heavy-spinal-load-Friday
+ * rule it never checked (2026-12-04).
+ */
+export function withLoad(exercise: Exercise | undefined, fallback: string): string {
+  if (!exercise) return fallback;
+  const tags = [
+    ...(exercise.spinalLoad === 'high' ? ['high spinal load'] : []),
+    ...(exercise.gripLoad === 'high' ? ['high grip load'] : []),
+  ];
+  return tags.length ? `${exercise.name} (${tags.join(', ')})` : exercise.name;
+}
+
+async function recentSessions(days: number, atLeast = 6, cap = 20, byId?: Map<string, Exercise>) {
   const from = shiftIso(todayIso(), -days);
   const inWindow = await db.session.where('date').aboveOrEqual(from).reverse().sortBy('date');
   const sessions = (
@@ -142,6 +159,14 @@ async function recentSessions(days: number, atLeast = 6, cap = 20) {
          it rather than one logged before the app counted. */
       setsPlanned: planned > 0 ? planned : undefined,
       minutes: session.durationMin,
+      /* The last three days, exercise by exercise: what soreness and a rule
+         check are read from. Older sessions stay headlines. */
+      ...(byId && session.date >= shiftIso(todayIso(), -2)
+        ? {
+            exercises: [...sets.reduce((m, s) => m.set(s.exerciseId, (m.get(s.exerciseId) ?? 0) + 1), new Map<string, number>())]
+              .map(([id, n]) => `${withLoad(byId.get(id), id)} ×${n}`),
+          }
+        : {}),
     });
   }
   return rows;
@@ -199,7 +224,7 @@ export async function buildCoachContext(
     readAiInstructions(),
     readCoachMemory(),
     readWeekPlan(weekOf),
-    recentSessions(30),
+    recentSessions(30, 6, 20, byId),
     db.sharedBodyWeight.orderBy('date').reverse().first(),
     /* The rounds themselves, not just the standing pattern: the month behind
        (did training crowd a round?) and the fortnight ahead (what the next
@@ -321,9 +346,7 @@ export async function buildCoachContext(
           placed: day.date !== undefined,
           ...(day.date && plan?.rotation?.kinds[day.date] === 'catchup' ? { catchUp: true } : {}),
           done: day.done,
-          exercises: day.entries.map(
-            (entry) => byId.get(entry.exerciseId)?.name ?? entry.exerciseId,
-          ),
+          exercises: day.entries.map((entry) => withLoad(byId.get(entry.exerciseId), entry.exerciseId)),
         })),
       },
       recentSessions: sessions,

@@ -236,8 +236,11 @@ describe('what the coach is sent', () => {
        what they ate, after "I'm still hungry" got "eat to satisfy it" on a
        day already over its calorie target. Eleventh: the food coach folded
        in (2026-12-04) — one coach for training and food, its reading rules
-       here and its data behind three lookups rather than in every prompt. */
-    expect(system.length).toBeLessThan(12500);
+       here and its data behind three lookups rather than in every prompt.
+       Twelfth: checking a rule against what a session held, and soreness as
+       recovery, after a sore-legs answer claimed a Friday of squats and RDLs
+       "respected" a no-heavy-spinal-load rule and missed when DOMS peaks. */
+    expect(system.length).toBeLessThan(13500);
   });
 
   it('licenses general training knowledge, not just a read of the data', async () => {
@@ -718,6 +721,30 @@ describe('the month the coach can see', () => {
     expect(rounds).toHaveLength(2);
     expect(rounds.find((row) => row.date === shiftIso(todayIso(), 10))?.upcoming).toBe(true);
     expect(rounds.find((row) => row.date === shiftIso(todayIso(), -10))?.upcoming).toBe(false);
+  });
+
+  it("names the last days' exercises with their spinal and grip load, so a rule check reads them", async () => {
+    const squat = EXERCISES.find((e) => e.spinalLoad === 'high')!;
+    const easy = EXERCISES.find((e) => e.spinalLoad !== 'high' && e.gripLoad !== 'high')!;
+    await db.session.put({ id: 'today', blockId: 'block_1', daySlot: 'A', daySlotName: 'Lower Body Heavy', date: todayIso() });
+    await db.session.put({ id: 'old', blockId: 'block_1', daySlot: 'A', daySlotName: 'Lower', date: shiftIso(todayIso(), -6) });
+    await db.setLog.bulkPut([
+      { sessionId: 'today', exerciseId: squat.id, setNo: 1, weightKg: 100, reps: 5 },
+      { sessionId: 'today', exerciseId: squat.id, setNo: 2, weightKg: 100, reps: 5 },
+      { sessionId: 'today', exerciseId: easy.id, setNo: 1, weightKg: 20, reps: 10 },
+      { sessionId: 'old', exerciseId: squat.id, setNo: 1, weightKg: 100, reps: 5 },
+    ]);
+    const context = await buildCoachContext(EXERCISES);
+    const rows = context.payload.recentSessions as { date: string; exercises?: string[] }[];
+    const today = rows.find((r) => r.date === todayIso())!;
+    expect(today.exercises).toContain(`${squat.name} (high spinal load${squat.gripLoad === 'high' ? ', high grip load' : ''}) ×2`);
+    expect(today.exercises).toContain(`${easy.name} ×1`);
+    // older sessions stay headlines
+    expect(rows.find((r) => r.date === shiftIso(todayIso(), -6))!.exercises).toBeUndefined();
+
+    const system = (await ask([says('ok')])).sent[0]?.system[0]?.text ?? '';
+    expect(system).toMatch(/A rule you did not check is not respected or broken; it is unknown/);
+    expect(system).toMatch(/when soreness usually peaks/);
   });
 
   it('reads the golf habit as a habit: a round is only on a day a round is booked', async () => {
