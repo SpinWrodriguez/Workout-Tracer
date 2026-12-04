@@ -5,6 +5,7 @@ import { seedDatabase } from '../db/seed';
 import { EXERCISES } from '../db/seed/exercises';
 import { shiftIso, todayIso, weekStart } from './format';
 import {
+  foodCheck,
   foodLibrary,
   foodLog,
   foodSummary,
@@ -64,10 +65,14 @@ describe('what the coach is always told about food', () => {
     expect(s.today.meals.find((m) => m.meal === 'Dinner')!.eaten).toBe(false);
     expect(s.today.meals[0]!.items[0]).toMatch(/Egg & Cheese on Toast 445 kcal 40P.*eyeballed/);
     expect(s.today.activity).toEqual([
-      { name: 'Gardening', kcal: 250 },
-      { name: 'Lower Body Heavy', kcal: 300, logged: 'automatically' },
+      { name: 'Gardening', estimatedKcal: 250 },
+      { name: 'Lower Body Heavy', estimatedKcal: 300, logged: 'automatically' },
     ]);
-    expect(s.today.netSoFar).toBe('2200 burn + 550 activity − 735 eaten = 2015 deficit');
+    // the word "estimate" rides on the number itself, not only in a rule
+    expect(s.today.netSoFar).toBe(
+      '2200 burn (estimated) + 550 activity (estimated) − 735 eaten = 2015 deficit, an estimate: the burn setting and activity calories are estimates',
+    );
+    expect(s.thisWeek.deficitIs).toMatch(/estimate/);
     expect(s.waterShiftEvents).toEqual(['2026-08-31: Creatine start']);
   });
 
@@ -96,6 +101,30 @@ describe('the food lookups', () => {
     const ing = foodLibrary({ kind: 'ingredient' }, doc()).foods;
     expect(ing).toEqual([{ name: 'Arepa', kind: 'ingredient', per: '60 g', kcal: 140, protein: 3, carbs: 28, fat: 2, proteinPer100kcal: 2.1 }]);
     expect(foodLibrary({}, doc()).count).toBe(3);
+  });
+
+  it('food_check works the day out with the food added, so the coach quotes sums instead of doing them', () => {
+    // the assessed answer: 133 g protein eaten, a yogurt added, "182 g" claimed
+    const out = foodCheck({ foods: [{ name: 'chobani mango yogurt' }] }, doc(), activity, today) as Exclude<ReturnType<typeof foodCheck>, { error: string }>;
+    expect(out.adding[0]).toMatchObject({ name: 'Chobani Mango Yogurt', kcal: 114, protein: 20, from: 'saved library' });
+    expect(out.before.eaten).toMatchObject({ kcal: 735, protein: 82 });
+    expect(out.after.eaten).toMatchObject({ kcal: 849, protein: 102, carbs: 7 + 20 + 16, fat: 22 + 3 });
+    expect(out.after.leftOfTarget).toMatchObject({ kcal: 951, protein: 48 });
+    expect(out.after.net).toMatch(/^2200 burn \(estimated\) \+ 550 activity \(estimated\) − 849 eaten = 1901 deficit, an estimate/);
+  });
+
+  it('food_check takes servings and figures for food not in the library, and says over target as negative', () => {
+    const out = foodCheck({
+      foods: [{ name: 'Casein shake', servings: 2 }, { name: 'Toast', kcal: 1000, protein: 5, carbs: 100, fat: 10 }],
+    }, doc(), activity, today) as Exclude<ReturnType<typeof foodCheck>, { error: string }>;
+    expect(out.addingTotal).toEqual({ kcal: 1216, protein: 55, carbs: 102, fat: 10 });
+    expect(out.after.leftOfTarget.kcal).toBe(1800 - 735 - 1216);
+    expect(out.after.leftOfTarget.kcal).toBeLessThan(0);
+  });
+
+  it('food_check refuses a food it cannot price rather than guessing', () => {
+    expect(foodCheck({ foods: [{ name: 'Mystery bar' }] }, doc(), activity, today)).toMatchObject({ error: expect.stringMatching(/Mystery bar/) });
+    expect(foodCheck({}, doc(), activity, today)).toMatchObject({ error: expect.stringMatching(/foods/) });
   });
 
   it('food_library ranks the whole library by protein per calorie, so a shake beats a "Protein" porridge', () => {
@@ -132,7 +161,7 @@ describe('the food lookups', () => {
 
   it('are offered to the coach, and answer with an error it can read when there is no food log', async () => {
     const names = COACH_TOOLS.map((t) => (t as { name: string }).name);
-    expect(names).toEqual(expect.arrayContaining(['food_log', 'food_library', 'food_trend']));
+    expect(names).toEqual(expect.arrayContaining(['food_log', 'food_library', 'food_trend', 'food_check']));
     const outcome = await runCoachTool('food_trend', {}, EXERCISES);
     expect(outcome.isError).toBe(true);
     expect(JSON.parse(outcome.content)).toEqual({ error: 'No food log on this device.' });

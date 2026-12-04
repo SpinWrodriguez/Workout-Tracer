@@ -86,6 +86,16 @@ export async function readActivity(doc: FoodDoc, today = todayIso()): Promise<Ac
 
 const burnOf = (doc: FoodDoc) => doc.goals.maintenance || 2200;
 
+/* The burn setting and every activity figure are estimates, and the deficit
+   inherits that. Said on the number itself: a rule further up the prompt
+   telling the coach so was read and not applied, so the label travels with
+   the figure it qualifies. */
+export const ESTIMATE_NOTE = 'an estimate: the burn setting and activity calories are estimates';
+const netLine = (burn: number, activity: number, eaten: number) => {
+  const net = burn + activity - eaten;
+  return `${burn} burn (estimated) + ${activity} activity (estimated) − ${eaten} eaten = ${Math.abs(net)} ${net >= 0 ? 'deficit' : 'surplus'}, ${ESTIMATE_NOTE}`;
+};
+
 /** One day as eaten: totals of the slots marked eaten, every slot's items, and the activity. */
 function dayOf(doc: FoodDoc, date: string, activity: ActivityByDate) {
   const sel = doc.selections[date] ?? {};
@@ -116,7 +126,7 @@ function dayOf(doc: FoodDoc, date: string, activity: ActivityByDate) {
     eaten: { kcal: round(eaten.k), protein: round(eaten.p), carbs: round(eaten.c), fat: round(eaten.f) },
     eyeballedKcal: round(eyeballedKcal),
     meals,
-    activity: acts.map((e) => ({ name: e.n, kcal: round(+e.k || 0), ...(e.auto ? { logged: 'automatically' } : {}) })),
+    activity: acts.map((e) => ({ name: e.n, estimatedKcal: round(+e.k || 0), ...(e.auto ? { logged: 'automatically' } : {}) })),
     activityKcal,
     deficit: round(burnOf(doc) + activityKcal - eaten.k),
   };
@@ -162,9 +172,10 @@ export function foodSummary(doc: FoodDoc, activity: ActivityByDate, today = toda
       leftOfTarget: { kcal: g.kcal - t.eaten.kcal, protein: g.protein - t.eaten.protein, carbs: (g.carbs ?? 0) - t.eaten.carbs, fat: (g.fat ?? 0) - t.eaten.fat },
       meals: t.meals,
       activity: t.activity,
-      netSoFar: `${burnOf(doc)} burn + ${t.activityKcal} activity − ${t.eaten.kcal} eaten = ${t.deficit} ${t.deficit >= 0 ? 'deficit' : 'surplus'}`,
+      netSoFar: netLine(burnOf(doc), t.activityKcal, t.eaten.kcal),
     },
     thisWeek: {
+      deficitIs: ESTIMATE_NOTE,
       days,
       ...(done.length
         ? {
@@ -204,6 +215,7 @@ export function foodLog(input: unknown, doc: FoodDoc, activity: ActivityByDate, 
   const n = clampInt(rec.days, 1, 14, 1);
   return {
     dailyBurnSetting: burnOf(doc),
+    deficitIs: ESTIMATE_NOTE,
     targets: { kcal: doc.goals.kcal, protein: doc.goals.protein },
     days: Array.from({ length: n }, (_, i) => shiftIso(end, -i)).map((date) => {
       const { logged, ...d } = dayOf(doc, date, activity);
@@ -317,7 +329,53 @@ export function foodTrend(input: unknown, doc: FoodDoc, activity: ActivityByDate
   };
 }
 
-export const FOOD_TOOL_NAMES = ['food_log', 'food_library', 'food_trend'] as const;
+/**
+ * food_check: the day with some food added, worked out by the app.
+ *
+ * Told to add its suggestions up, the coach still got two of three sums wrong
+ * in one answer (protein 182 for 148, a deficit 45 kcal too kind). Arithmetic
+ * is the app's job, as dates are: the coach names the foods, this returns the
+ * totals, and the coach quotes them.
+ */
+export function foodCheck(input: unknown, doc: FoodDoc, activity: ActivityByDate, today = todayIso()) {
+  const rec = asRecord(input);
+  const date = isIso(rec.date) ? rec.date : today;
+  const list = Array.isArray(rec.foods) ? rec.foods : [];
+  if (!list.length) return { error: 'food_check needs `foods`: a list of foods to add.' };
+  const library = doc.savedMeals ?? [];
+  const added: { name: string; servings: number; kcal: number; protein: number; carbs: number; fat: number; from: string }[] = [];
+  for (const raw of list) {
+    const f = asRecord(raw);
+    const servings = typeof f.servings === 'number' && f.servings > 0 ? f.servings : 1;
+    const name = typeof f.name === 'string' ? f.name.trim() : '';
+    const saved = library.find((m) => m.n.toLowerCase() === name.toLowerCase());
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+    if (saved) {
+      added.push({ name: saved.n, servings, kcal: saved.k * servings, protein: saved.p * servings, carbs: saved.c * servings, fat: saved.f * servings, from: 'saved library' });
+    } else if (num(f.kcal) !== undefined) {
+      added.push({ name: name || 'food', servings, kcal: num(f.kcal)! * servings, protein: (num(f.protein) ?? 0) * servings, carbs: (num(f.carbs) ?? 0) * servings, fat: (num(f.fat) ?? 0) * servings, from: 'your figures' });
+    } else {
+      return { error: `"${name}" is not in their saved library by that exact name, and no kcal was given. Use the name as food_library lists it, or give kcal, protein, carbs and fat.` };
+    }
+  }
+  const day = dayOf(doc, date, activity);
+  const g = doc.goals;
+  const add = added.reduce((a, f) => ({ k: a.k + f.kcal, p: a.p + f.protein, c: a.c + f.carbs, f: a.f + f.fat }), { k: 0, p: 0, c: 0, f: 0 });
+  const total = { kcal: round(day.eaten.kcal + add.k), protein: round(day.eaten.protein + add.p), carbs: round(day.eaten.carbs + add.c), fat: round(day.eaten.fat + add.f) };
+  const left = (t: { kcal: number; protein: number; carbs: number; fat: number }) => ({
+    kcal: g.kcal - t.kcal, protein: g.protein - t.protein, carbs: (g.carbs ?? 0) - t.carbs, fat: (g.fat ?? 0) - t.fat,
+  });
+  return {
+    date,
+    adding: added.map((f) => ({ ...f, kcal: round(f.kcal), protein: round(f.protein), carbs: round(f.carbs), fat: round(f.fat) })),
+    addingTotal: { kcal: round(add.k), protein: round(add.p), carbs: round(add.c), fat: round(add.f) },
+    before: { eaten: day.eaten, leftOfTarget: left(day.eaten), net: netLine(burnOf(doc), day.activityKcal, day.eaten.kcal) },
+    after: { eaten: total, leftOfTarget: left(total), net: netLine(burnOf(doc), day.activityKcal, total.kcal) },
+    note: 'Negative leftOfTarget means over target by that much.',
+  };
+}
+
+export const FOOD_TOOL_NAMES = ['food_log', 'food_library', 'food_trend', 'food_check'] as const;
 
 /** Runs one food tool against the food log on this device. */
 export async function runFoodTool(name: string, input: unknown, today = todayIso()): Promise<unknown> {
@@ -327,6 +385,7 @@ export async function runFoodTool(name: string, input: unknown, today = todayIso
   const activity = await readActivity(doc, today);
   if (name === 'food_log') return foodLog(input, doc, activity, today);
   if (name === 'food_trend') return foodTrend(input, doc, activity, today);
+  if (name === 'food_check') return foodCheck(input, doc, activity, today);
   return { error: `No tool named ${name}.` };
 }
 

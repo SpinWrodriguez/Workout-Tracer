@@ -177,6 +177,38 @@ export const COACH_TOOLS: unknown[] = [
     },
   },
   {
+    name: 'food_check',
+    description:
+      'The day with food added, worked out by the app: totals before and after, what is ' +
+      'left of each target (negative means over), and the net. Call it before suggesting ' +
+      'food and quote its numbers — never your own sums. Name saved foods exactly as ' +
+      'food_library lists them (macros come from the library); for anything else give kcal, ' +
+      'protein, carbs and fat. Compare options with one call each.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        foods: {
+          type: 'array',
+          description: 'The foods to add.',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              servings: { type: 'number', description: 'Defaults to 1.' },
+              kcal: { type: 'number' },
+              protein: { type: 'number' },
+              carbs: { type: 'number' },
+              fat: { type: 'number' },
+            },
+            required: ['name'],
+          },
+        },
+        date: { type: 'string', description: 'YYYY-MM-DD. Defaults to today.' },
+      },
+      required: ['foods'],
+    },
+  },
+  {
     name: 'save_memory',
     description:
       'Save one short note to your own long-term memory. The note is stored with ' +

@@ -38,6 +38,7 @@ const TOOL_LABEL: Record<string, string> = {
   food_log: 'read your food log',
   food_library: 'searched your saved food',
   food_trend: 'read your food trend',
+  food_check: 'added it up',
 };
 
 /** What one answer looked at, kept beside the turn it belongs to. */
