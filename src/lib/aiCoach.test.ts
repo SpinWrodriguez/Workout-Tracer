@@ -244,8 +244,10 @@ describe('what the coach is sent', () => {
        their notes, rules judged by what they protect, the scale's burn over
        the setting, lifts judged inside their rep range. Later eval rounds
        added planned events read both ways, water shifts that expire, and
-       hunger once protein is met. */
-    expect(system.length).toBeLessThan(16000);
+       hunger once protein is met. Then cut back hard (2026-12-04): the rules
+       that eval added and that did not move the score went, the data stayed;
+       the user wants short answers and a cheap prompt. Keep it under 9,000. */
+    expect(system.length).toBeLessThan(9000);
   });
 
   it('licenses general training knowledge, not just a read of the data', async () => {
@@ -299,7 +301,8 @@ describe('what the coach is sent', () => {
     /* A schema would bar the tool_use blocks this shape exists for. `effort`
        is thinking depth and still applies. */
     expect(sent[0]?.output_config.format).toBeUndefined();
-    expect(sent[0]?.output_config.effort).toBe('low');
+    // medium since 2026-12-04: the user chose Sonnet at medium over a bigger model
+    expect(sent[0]?.output_config.effort).toBe('medium');
   });
 
   it('says where the app\'s own numbers come from, so it does not invent one', async () => {

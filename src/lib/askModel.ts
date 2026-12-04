@@ -238,7 +238,7 @@ export function buildConversationRequest(options: ConversationOptions): Record<s
      * also bar the tool_use blocks this whole shape exists for. `effort` still
      * applies — it is thinking depth, not output shape.
      */
-    output_config: { effort: 'low' },
+    output_config: { effort: 'medium' },
     system: plainSystem(options.system),
     tools: options.tools,
     messages: options.messages,
