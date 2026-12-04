@@ -278,7 +278,7 @@ describe('what the coach is sent', () => {
        without saying so. Principles, not thresholds, as the user asked. */
     const { sent } = await ask([says('ok')]);
     const system = sent[0]?.system[0]?.text ?? '';
-    expect(system).toMatch(/run it through food_check and quote its numbers/);
+    expect(system).toMatch(/run any food you suggest through food_check and quote its numbers/);
     expect(system).toMatch(/whole library by protein per calorie/);
     expect(system).toMatch(/Activity calories and the burn setting are estimates/);
   });

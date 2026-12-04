@@ -86,6 +86,14 @@ export async function readActivity(doc: FoodDoc, today = todayIso()): Promise<Ac
 
 const burnOf = (doc: FoodDoc) => doc.goals.maintenance || 2200;
 
+/* The day's net on the burn the scale implies (4 weeks), worked out here so
+   the coach does not call a surplus "break-even" (eval, 2026-12-04). */
+const scaleBurn = (doc: FoodDoc, activity: ActivityByDate) => impliedBurn(doc, activity, 28)?.impliedBurn;
+const netAtScale = (burn: number, activity: number, eaten: number) => {
+  const net = burn + activity - eaten;
+  return `${burn} burn (what the scale implies) + ${activity} activity − ${eaten} eaten = ${Math.abs(net)} ${net >= 0 ? 'deficit' : 'surplus'}`;
+};
+
 /* The burn setting and every activity figure are estimates, and the deficit
    inherits that. Said on the number itself: a rule further up the prompt
    telling the coach so was read and not applied, so the label travels with
@@ -203,6 +211,9 @@ export function foodSummary(doc: FoodDoc, activity: ActivityByDate, today = toda
       meals: t.meals,
       activity: t.activity,
       netSoFar: netLine(burnOf(doc), t.activityKcal, t.eaten.kcal),
+      ...(scaleBurn(doc, activity) !== undefined
+        ? { netAtScaleBurn: netAtScale(scaleBurn(doc, activity)!, t.activityKcal, t.eaten.kcal) }
+        : {}),
     },
     thisWeek: {
       deficitIs: ESTIMATE_NOTE,
@@ -394,7 +405,10 @@ export function foodCheck(input: unknown, doc: FoodDoc, activity: ActivityByDate
     adding: added.map((f) => ({ ...f, kcal: round(f.kcal), protein: round(f.protein), carbs: round(f.carbs), fat: round(f.fat) })),
     addingTotal: { kcal: round(add.k), protein: round(add.p), carbs: round(add.c), fat: round(add.f) },
     before: { eaten: day.eaten, leftOfTarget: left(day.eaten), net: netLine(burnOf(doc), day.activityKcal, day.eaten.kcal) },
-    after: { eaten: total, leftOfTarget: left(total), net: netLine(burnOf(doc), day.activityKcal, total.kcal) },
+    after: {
+      eaten: total, leftOfTarget: left(total), net: netLine(burnOf(doc), day.activityKcal, total.kcal),
+      ...(scaleBurn(doc, activity) !== undefined ? { netAtScaleBurn: netAtScale(scaleBurn(doc, activity)!, day.activityKcal, total.kcal) } : {}),
+    },
     note: 'Negative leftOfTarget means over target by that much.',
   };
 }
