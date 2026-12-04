@@ -47,7 +47,7 @@ There is one coach: the black centre button, the same on every screen. The Food 
 
 The coach is the training coach's engine (Claude with lookups, memory and streaming, `aiCoach.ts`) with the food coach's knowledge folded in:
 
-- **Persona**: strength coach and sports dietitian in one; strict, honest and blunt about behaviour, as the user asked of the food coach. It works out what a question needs and looks it up; it never asks whether a question is about food or training.
+- **Persona**: strength coach and sports dietitian in one, in the training coach's plain, data-led tone (the food coach's blunt persona was tried for both and the user chose this instead, 2026-12-04). It works out what a question needs and looks it up; it never asks whether a question is about food or training.
 - **Always sent** (`food` in the context, `src/lib/coachFood.ts` `foodContext`): targets, the daily burn setting, today's meals (eaten or only planned), today's activity and net, each day of this week with its deficit, waist, water-shift markers. Activity is the Food screen's: typed entries plus sessions and golf that log themselves (`autoActivity.js`).
 - **Lookups** (`coachTools.ts`): `food_log` (any day or up to 14, meal by meal, with activity and deficit), `food_library` (saved meals and ingredient facts), `food_trend` (weekly averages, weekday vs weekend, the implied burn over 4/8/12 weeks flagging water shifts, weight 7-day average and 4-week rate, waist).
 - **Weight**: the coach's weekly weights merge the Food side's weigh-ins (Progress logs there) over `sharedBodyWeight`, which only catches up on the next sync.

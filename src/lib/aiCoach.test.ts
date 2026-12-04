@@ -253,6 +253,15 @@ describe('what the coach is sent', () => {
     expect(system).toMatch(/Never use the Program screen, or anything else in the app, as a reason not to answer/);
   });
 
+  it("keeps the training coach's plain tone for food questions too", async () => {
+    /* One coach since 2026-12-04. The food coach's strict, blunt persona was
+       tried for both and the user chose the training coach's tone instead. */
+    const { sent } = await ask([says('ok')]);
+    const system = sent[0]?.system[0]?.text ?? '';
+    expect(system).toMatch(/a strength coach and a sports dietitian in one/);
+    expect(system).not.toMatch(/blunt|rationalising/i);
+  });
+
   it('offers every lookup and no output schema', async () => {
     const { sent } = await ask([says('ok')]);
     expect(sent[0]?.tools.map((tool) => tool.name)).toEqual([
