@@ -40,3 +40,13 @@ Food still works, but its AI features fail.
 ## Not done yet (see the plan)
 Real-image photo storage with thumbnails, the AI key moving to the server function, switching the
 Nutrition address over, one Coach, plan-based calorie targets, the combined Progress view.
+
+## The two coaches see each other (2026-12-04)
+
+Still two coaches (training: Claude with lookups, `aiCoach.ts`; food: GPT-4o, `src/food/api.js` `aiDayChat`), but neither answers from half the day any more. `src/lib/crossCoach.ts` builds:
+
+- `trainingDigest()` for the food coach, read fresh with each question in `AiChat.jsx`: the last 7 days of sessions (minutes, sets, muscles; exercises for today and yesterday), golf either side of today, what the plan has still to do today and next, and the training coach's last three saved notes. Rendered as the TRAINING block of the food prompt; the prompt says its calories are already in the exercise lines.
+- `foodDigest()` in every training-coach context (`food`): today's meals (eaten or only planned) against the targets, the six days before, the daily burn setting. Read from `localStorage['nt-v2']`, which the Food screens write on every change.
+- `foodLog()` behind the training coach's `food_log` tool: any day, or up to 14, meal by meal.
+
+The coaches do not call each other: each reads the other side's data directly, so one question is still one reply.

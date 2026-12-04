@@ -52,7 +52,7 @@ describe('the tools the coach is offered', () => {
       const row = tool as { name: string; description: string };
       expect(row.description.length).toBeGreaterThan(60);
       // Named for what it does to the data, not "get" or "info".
-      expect(row.name).toMatch(/^(search|exercise|session|save)_/);
+      expect(row.name).toMatch(/^(search|exercise|session|food|save)_/);
     }
   });
 });

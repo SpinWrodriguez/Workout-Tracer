@@ -231,8 +231,10 @@ describe('what the coach is sent', () => {
        ill. Eighth: the weight log as weekly averages, after it said "no
        weight history" to a lifter with a hundred weigh-ins. Ninth: form
        caps, after the workout screen said "go up" on a chop the lifter
-       could not load further without turning it into an arm heave. */
-    expect(system.length).toBeLessThan(9500);
+       could not load further without turning it into an arm heave. Tenth:
+       what they ate, after "I'm still hungry" got "eat to satisfy it" on a
+       day already over its calorie target. */
+    expect(system.length).toBeLessThan(10500);
   });
 
   it('licenses general training knowledge, not just a read of the data', async () => {
@@ -256,6 +258,7 @@ describe('what the coach is sent', () => {
       'exercise_detail',
       'exercise_history',
       'session_detail',
+      'food_log',
       'save_memory',
     ]);
     /* A schema would bar the tool_use blocks this shape exists for. `effort`

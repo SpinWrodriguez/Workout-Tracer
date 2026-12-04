@@ -127,7 +127,9 @@ export async function trainingDigest(today = todayIso()): Promise<TrainingDigest
   const planOut: TrainingDigest['plan'] = {};
   if (plan) {
     if (plan.todaySlot && !trainedToday) planOut.today = slotName(plan, plan.todaySlot, byId);
-    if (plan.rotation?.next) planOut.next = slotName(plan, plan.rotation.next, byId);
+    const next = plan.rotation?.next ? slotName(plan, plan.rotation.next, byId) : undefined;
+    // the one still due today is not also "next"
+    if (next && next !== planOut.today) planOut.next = next;
   }
 
   return {
