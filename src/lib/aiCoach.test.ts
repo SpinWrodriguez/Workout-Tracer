@@ -262,6 +262,18 @@ describe('what the coach is sent', () => {
     expect(system).not.toMatch(/blunt|rationalising/i);
   });
 
+  it('adds up a food suggestion, chooses protein by density, and says activity calories are estimates', async () => {
+    /* From an assessed answer (2026-12-04): it called cheese and porridge a fit
+       for "14 g carbs left" with 22 g of carbs in the porridge, missed the
+       casein shake in the library, and leaned on estimated activity calories
+       without saying so. Principles, not thresholds, as the user asked. */
+    const { sent } = await ask([says('ok')]);
+    const system = sent[0]?.system[0]?.text ?? '';
+    expect(system).toMatch(/Before you call a suggestion a fit, add it up/);
+    expect(system).toMatch(/whole library by protein per calorie/);
+    expect(system).toMatch(/Activity calories and the burn setting are estimates/);
+  });
+
   it('offers every lookup and no output schema', async () => {
     const { sent } = await ask([says('ok')]);
     expect(sent[0]?.tools.map((tool) => tool.name)).toEqual([

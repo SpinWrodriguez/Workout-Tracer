@@ -94,8 +94,22 @@ describe('the food lookups', () => {
   it('food_library finds saved meals and ingredients by every word, and by kind', () => {
     expect(foodLibrary({ query: 'mango yog' }, doc()).foods.map((f) => f.name)).toEqual(['Chobani Mango Yogurt']);
     const ing = foodLibrary({ kind: 'ingredient' }, doc()).foods;
-    expect(ing).toEqual([{ name: 'Arepa', kind: 'ingredient', per: '60 g', kcal: 140, protein: 3, carbs: 28, fat: 2 }]);
+    expect(ing).toEqual([{ name: 'Arepa', kind: 'ingredient', per: '60 g', kcal: 140, protein: 3, carbs: 28, fat: 2, proteinPer100kcal: 2.1 }]);
     expect(foodLibrary({}, doc()).count).toBe(3);
+  });
+
+  it('food_library ranks the whole library by protein per calorie, so a shake beats a "Protein" porridge', () => {
+    const d = doc();
+    d.savedMeals!.push(
+      { n: "Carman's Protein Porridge", k: 170, p: 10, c: 22, f: 3 },
+      { n: 'Bega High Protein Cheese', k: 68, p: 8, c: 1, f: 4 },
+    );
+    const all = foodLibrary({}, d);
+    expect(all.rankedBy).toMatch(/protein per 100 kcal/);
+    expect(all.foods.map((f) => f.name).slice(0, 3)).toEqual(['Casein shake', 'Chobani Mango Yogurt', 'Bega High Protein Cheese']);
+    expect(all.foods.at(-1)!.name).toBe('Arepa');
+    // the search that missed them still narrows, ranked the same way
+    expect(foodLibrary({ query: 'protein' }, d).foods.map((f) => f.name)).toEqual(['Bega High Protein Cheese', "Carman's Protein Porridge"]);
   });
 
   it('food_trend works the implied burn and flags a water shift inside the window', () => {

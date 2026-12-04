@@ -150,13 +150,14 @@ export const COACH_TOOLS: unknown[] = [
   {
     name: 'food_library',
     description:
-      'Their saved meals and their ingredient library, with kcal and macros per serving ' +
-      '(ingredients per their stated amount, e.g. per 60 g). Ingredient facts are personal ' +
-      'ground truth. Use it to suggest food from what they actually eat, or to check a food.',
+      'Their whole saved-meal and ingredient library, ranked by protein per 100 kcal, with ' +
+      'kcal and macros per serving (ingredients per their stated amount, e.g. per 60 g). ' +
+      'Ingredient facts are personal ground truth. Call it with no query when choosing what ' +
+      'to suggest: a name search misses good foods whose names do not say what they are.',
     input_schema: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Words that must all appear in the name. Omit for everything.' },
+        query: { type: 'string', description: 'Only to check one food: words that must all appear in its name.' },
         kind: { type: 'string', enum: ['meal', 'ingredient'], description: 'Only meals or only ingredients.' },
       },
     },

@@ -212,7 +212,15 @@ export function foodLog(input: unknown, doc: FoodDoc, activity: ActivityByDate, 
   };
 }
 
-/** food_library: saved meals and ingredients, all words of `query` in the name. */
+/**
+ * food_library: saved meals and ingredients, ranked by protein per 100 kcal.
+ *
+ * Whole by default. It used to be a name search, and asked for a snack to close
+ * a protein gap the coach searched "protein" — which found the cheese and the
+ * porridge with Protein in their names and missed the casein shake and the
+ * yogurt, twice the protein per calorie. A query only narrows when checking
+ * one food.
+ */
 export function foodLibrary(input: unknown, doc: FoodDoc) {
   const rec = asRecord(input);
   const words = typeof rec.query === 'string' ? rec.query.toLowerCase().split(/\s+/).filter(Boolean) : [];
@@ -225,9 +233,11 @@ export function foodLibrary(input: unknown, doc: FoodDoc) {
       kind: m.kind === 'ingredient' ? 'ingredient' : 'meal',
       ...(m.kind === 'ingredient' ? { per: m.per || 'serving' } : {}),
       kcal: round(m.k), protein: round(m.p), carbs: round(m.c), fat: round(m.f),
+      proteinPer100kcal: m.k > 0 ? round1((m.p / m.k) * 100) : 0,
       ...(m.conf === 'estimated' ? { eyeballed: true } : {}),
-    }));
-  return { count: rows.length, foods: rows.slice(0, 80) };
+    }))
+    .sort((a, b) => b.proteinPer100kcal - a.proteinPer100kcal || a.name.localeCompare(b.name));
+  return { count: rows.length, rankedBy: 'protein per 100 kcal, most first', foods: rows.slice(0, 80) };
 }
 
 /** food_trend: the cut over weeks — averages, the weekend leak, the implied burn, weight, waist. */
