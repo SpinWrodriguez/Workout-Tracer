@@ -73,7 +73,7 @@ describe('what the coach is always told about food', () => {
       '2200 burn (estimated) + 550 activity (estimated) − 735 eaten = 2015 deficit, an estimate: the burn setting and activity calories are estimates',
     );
     expect(s.thisWeek.deficitIs).toMatch(/estimate/);
-    expect(s.waterShiftEvents).toEqual(['2026-08-31: Creatine start']);
+    expect(s.waterShiftEvents[0]).toMatch(/^2026-08-31 \(\d+ weeks ago\): Creatine start$/);
   });
 
   it('lists every day of this week up to today, and averages only the finished ones', () => {

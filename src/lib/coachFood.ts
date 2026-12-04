@@ -234,7 +234,7 @@ export function foodSummary(doc: FoodDoc, activity: ActivityByDate, today = toda
     ...(lastWaist
       ? { waist: { cm: lastWaist.cm, on: lastWaist.date, ...(waistPrev ? { change4wCm: round1(lastWaist.cm - waistPrev.cm) } : {}) } }
       : {}),
-    waterShiftEvents: (doc.markers ?? []).map((m) => `${m.date}: ${m.label}`),
+    waterShiftEvents: (doc.markers ?? []).map((m) => `${m.date} (${Math.round((Date.parse(today) - Date.parse(m.date)) / 604_800_000)} weeks ago): ${m.label}`),
   };
 }
 
@@ -349,7 +349,7 @@ export function foodTrend(input: unknown, doc: FoodDoc, activity: ActivityByDate
         }
       : undefined,
     waist: (doc.waist ?? []).slice(-8),
-    waterShiftEvents: (doc.markers ?? []).map((m) => `${m.date}: ${m.label}`),
+    waterShiftEvents: (doc.markers ?? []).map((m) => `${m.date} (${Math.round((Date.parse(today) - Date.parse(m.date)) / 604_800_000)} weeks ago): ${m.label}`),
   };
 }
 

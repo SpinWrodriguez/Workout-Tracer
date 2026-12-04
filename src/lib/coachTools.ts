@@ -22,11 +22,13 @@ import { db } from '../db/db';
 import {
   MAX_MEMORY_NOTE_CHARS,
   addCoachMemory,
+  readExerciseCaps,
   readInventory,
   readUnofferedExercises,
   withoutRetired,
 } from '../db/settings';
-import { barWeightFor } from './loadable';
+import { barWeightFor, ladderFor } from './loadable';
+import { suggestProgression } from './progression';
 import { MUSCLE_BY_ID } from '../db/seed/muscles';
 import type { Exercise, MovementPattern, MuscleId, SetLog } from '../db/types';
 import { effectiveKg } from './load';
@@ -355,9 +357,27 @@ async function exerciseHistory(exercises: Exercise[], input: unknown): Promise<u
   /* The range the plan prescribes, so 60x15 reads as three reps past a 5-12
      range rather than "top of the range" (eval, 2026-12-04). */
   const prescribed = (await db.blockExercise.where('exerciseId').equals(id).toArray())[0];
+  const [inventoryNow, capsNow] = await Promise.all([readInventory(), readExerciseCaps()]);
   const low = prescribed?.repRangeLow ?? exercise.repMin;
   const high = prescribed?.repRangeHigh ?? exercise.repMax;
   const sessions = await db.session.bulkGet([...bySession.keys()]);
+  /* What the app itself prescribes next, by the same rule the workout screen
+     uses: 60x15 against an 8-10 range was called a stall when the rule says
+     "go up" (eval, 2026-12-04). */
+  const dateOf = new Map(sessions.filter((s) => s !== undefined).map((s) => [s!.id, s!.date]));
+  const appNext = (() => {
+    try {
+      return suggestProgression({
+        ladder: ladderFor(exercise, inventoryNow),
+        history: sets.map((s) => ({ sessionId: s.sessionId, date: dateOf.get(s.sessionId) ?? '', weightKg: s.weightKg, reps: s.reps, rir: s.rir, rpe: s.rpe })),
+        repRangeLow: low, repRangeHigh: high,
+        timed: isTimed(exercise), band: exercise.loadMode === 'band',
+        capKg: capsNow[id],
+      });
+    } catch {
+      return undefined;
+    }
+  })();
   const dated = sessions
     .map((session, index) => ({ session, id: [...bySession.keys()][index] }))
     .filter((row) => row.session !== undefined)
@@ -369,6 +389,7 @@ async function exerciseHistory(exercises: Exercise[], input: unknown): Promise<u
     name: exercise.name,
     unit: isTimed(exercise) ? 'seconds' : 'reps',
     ...(low && high ? { prescribedRange: `${low}-${high}` } : {}),
+    ...(appNext ? { appNextSession: { outcome: appNext.outcome, ...(appNext.suggestedKg !== undefined ? { kg: appNext.suggestedKg } : {}), why: appNext.reason } } : {}),
     sessions: dated.map((row) => {
       const rows = bySession.get(row.id ?? '') ?? [];
       const top = topSetOf(rows, exercise);

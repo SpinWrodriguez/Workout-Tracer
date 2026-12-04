@@ -242,8 +242,10 @@ describe('what the coach is sent', () => {
        "respected" a no-heavy-spinal-load rule and missed when DOMS peaks.
        Thirteenth: a graded eval round (2026-12-04) — the goal read from
        their notes, rules judged by what they protect, the scale's burn over
-       the setting, lifts judged inside their rep range. */
-    expect(system.length).toBeLessThan(15000);
+       the setting, lifts judged inside their rep range. Later eval rounds
+       added planned events read both ways, water shifts that expire, and
+       hunger once protein is met. */
+    expect(system.length).toBeLessThan(16000);
   });
 
   it('licenses general training knowledge, not just a read of the data', async () => {
