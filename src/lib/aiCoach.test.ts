@@ -604,7 +604,7 @@ describe('which week the question is about', () => {
 
     const context = await buildCoachContext(EXERCISES);
     const plan = context.payload.plan as Record<string, unknown>;
-    expect(plan).toMatchObject({ weekOf: 1, weeks: 8, order: ['Lower', 'Push'], next: 'Lower', then: ['Push'], usualDays: ['Mon', 'Wed', 'Fri'] });
+    expect(plan).toMatchObject({ weekOf: 1, weeks: 8, order: [{ workout: 'Lower', lastDone: 'not yet in this plan' }, { workout: 'Push', lastDone: 'not yet in this plan' }], next: 'Lower', then: ['Push'], usualDays: ['Mon', 'Wed', 'Fri'] });
     expect(plan.starts).toBe(`Mon ${start}`);
     /* What today's screen says, and the count of skipped workouts: the two
        facts it argued with the screen about. 'rest' on a day the plan has

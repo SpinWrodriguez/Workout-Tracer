@@ -27,10 +27,10 @@ import { daysBetween, shiftIso, todayIso, weekStart } from './format';
 import { WEEKDAY_LABEL, weekdayOf } from './golf';
 import { fairShare, setsPerMuscle } from './volume';
 import { readWeekPlan, type WeekPlan } from './weekPlan';
-import { rotationEnd } from './rotation';
+import { nextAfter, queueFrom, rotationEnd } from './rotation';
 import type { DaySlot } from '../db/types';
 import { dayLabel } from './dayLabel';
-import { foodContext, foodWeights, whenLabel } from './coachFood';
+import { foodContext, foodWeights, readFoodDoc, whenLabel } from './coachFood';
 
 /**
  * How many times it may stop to look something up before answering.
@@ -73,7 +73,7 @@ The app's own numbers, so you never have to guess where one came from:
 - bodyWeight.weeks is their weigh-ins as a weekly average, this week first, twelve weeks back, and changeKg4w is the move over the last four. Read it before any claim about their weight: a plateau or a loss is in those rows, never in one day's number, and "no weight history" is wrong whenever the rows are there.
 - musclesUnderTheirShare is measured against fairSharePerMuscle, which is the weekly set target spread evenly over the 18 muscles — the share the week they asked for can actually give each one. A set counts 1 for each muscle it trains directly and 0.5 for each it trains indirectly. The training floor from the literature is 8 weighted sets a week per muscle and the ceiling is 20; clearing 8 on every muscle takes far more sets than a three-day week has, so the share is what a list of shortfalls is measured against and the floor is what to aim a priority muscle at. Say which of the two you mean.
 - food is today and this week from the Food side: targets and focus; dailyBurnSetting, their estimated burn on a day with no activity; today's meals, each eaten or only planned (planned food is not eaten until they mark it); today's activity and the net; each day of this week with its deficit (burn + activity − eaten); waist; and water-shift events. Activity includes the sessions and golf rounds that log themselves, counted net of resting burn because the burn setting already covers resting. Anything older or finer is a lookup: food_log for any day's meals item by item, food_library for their saved meals and ingredient facts, food_trend for weekly averages, the weekday-weekend split, the implied burn and the weight trend.
-- Reading food: eyeballed items were estimated from a photo and are roughly ±25%; weighed or labelled ones are within a few percent. Their ingredient facts are personal ground truth, scaled from each entry's per amount, and their saved meals are what to suggest first. Judge weight by the 7-day average and the 4-week rate. A water-shift event (creatine, a new training block) holds water for weeks and makes the scale under-read fat loss, so an implied burn worked across one is not to be trusted. The eating target is for an ordinary day; whether a hard day earns more is your call from the net picture, protein, hunger and what comes tomorrow. Think in weeks: one day is data, not a verdict, and recovery and protein matter as much as the scale.
+- Reading food: eyeballed items were estimated from a photo and are roughly ±25%; weighed or labelled ones are within a few percent. Their ingredient facts are personal ground truth, scaled from each entry's per amount, and their saved meals are what to suggest first. Judge weight by the 7-day average and the 4-week rate. A water-shift event (creatine, a new training block) holds water for weeks and makes the scale under-read fat loss, so an implied burn worked across one is not to be trusted. The eating target is a tool for their goal, not the goal: weigh a day over it against their stated goal and the weight trend before calling it a cost. It is set for an ordinary day; whether a hard day earns more is your call from the net picture, protein, hunger and what comes tomorrow. Think in weeks: one day is data, not a verdict, and recovery and protein matter as much as the scale.
 - food.burnCheck is what their weight change says they actually burn. When it disagrees with the burn setting, read every net and deficit through it, and say so when advice depends on it. Changing the burn setting only changes what the app shows; the levers are what they eat and what they do.
 - When food meets training — hunger, energy, a flat session, a stalled lift, the scale — read both before answering: what they trained today and yesterday and what is next, what they ate against what is left. Advice to eat names foods and amounts, from their own saved meals where one fits.
 - Before you suggest food, run it through food_check and quote its numbers for where the day lands: totals, what is left, the net. Never do the sums yourself; a figure that did not come from food_check or the context is a guess.
@@ -84,10 +84,11 @@ The app's own numbers, so you never have to guess where one came from:
 Answering:
 
 - Lead with the answer. If the data disagrees with the premise of the question, say so first — including their own stated goal: before explaining why something is not happening, check whether they are already meeting the goal they set.
+- When they tell you something the data does not show — a round tomorrow, a meal they did not log — take it as true for this answer, and re-read what it changes: the rules it triggers and what the last few days cost against them.
 - Judge one of their rules by what it protects: say whether its reason applied this time and what, if anything, it cost. A rule whose reason did not apply was not broken in any way that matters.
 - Judge whether a lift is moving by the load within its prescribed rep range (exercise_history gives the range and where each top set sat), not by an estimated max from a high-rep set.
 - Drop anything that would not change what they do.
-- Two to five sentences for a straight question. Up to eight when they asked why, or when the honest answer is a general figure and then their numbers against it. Never pad to fill the space.
+- Two to five sentences for a straight question. Up to eight when they asked why, or when the honest answer is a general figure and then their numbers against it. Never pad to fill the space; food answers keep to the same length.
 - Plain sentences, no headings and no bold. A short list is fine when the answer genuinely is a list of numbers — a range per muscle, say — because that reads better on a phone than the same thing in a paragraph.
 
 Memory: \`memory\` in the context is notes you saved in earlier conversations, each dated — an injury, an intention, a decision and its reason. Treat them as things the lifter told you before and use them unprompted where they matter: do not suggest heavy hinging over a note about a sore back from three days ago. Asked what was said or done about something earlier, answer from these notes and name the date. Asked to remember or save something, call save_memory with a short distilled note — the point that matters, never a transcript — and only when asked: routine chat is not memory. If nothing in memory covers what they are recalling, say so rather than reconstructing it.`;
@@ -312,21 +313,39 @@ export async function buildCoachContext(
          questions were answered without it. */
       food: await foodContext(),
       ...(plan?.rotation
-        ? {
+        ? await (async () => {
+            const rot = plan.rotation!;
+            /* "next" is worked out as of the start of today, so after today's
+               session it still named that session and called today a rest
+               day (eval, 2026-12-04). Count what is logged today. */
+            const blockSessions = (await db.session.toArray()).filter((s) => s.blockId === plan.blockId);
+            const doneToday = blockSessions
+              .filter((s) => s.date === today && rot.plan.order.includes(s.daySlot as DaySlot))
+              .at(-1);
+            const next = doneToday ? nextAfter(rot.plan, doneToday.daySlot as DaySlot) : rot.next;
+            const then = doneToday ? queueFrom(rot.plan, next).slice(1) : rot.then;
+            const lastDone = (slot: DaySlot) => {
+              const last = blockSessions.filter((s) => s.daySlot === slot).sort((a, b) => b.date.localeCompare(a.date))[0];
+              return last ? `${WEEKDAY_LABEL[weekdayOf(last.date)]} ${last.date} (${whenLabel(last.date, today)})` : 'not yet in this plan';
+            };
+            return {
             plan: {
-              weekOf: plan.rotation.week,
-              weeks: plan.rotation.plan.weeks,
-              starts: `${WEEKDAY_LABEL[weekdayOf(plan.rotation.plan.start)]} ${plan.rotation.plan.start}`,
-              ends: rotationEnd(plan.rotation.plan),
-              order: plan.rotation.plan.order.map((slot) => nameOfSlot(plan, slot, byId)),
-              next: nameOfSlot(plan, plan.rotation.next, byId),
-              then: plan.rotation.then.map((slot) => nameOfSlot(plan, slot, byId)),
-              usualDays: plan.rotation.plan.trainingDays.map(weekdayName),
-              today: plan.todaySlot ? nameOfSlot(plan, plan.todaySlot, byId) : 'rest',
-              behind: plan.rotation.behind,
-              dropped: plan.rotation.dropped,
+              weekOf: rot.week,
+              weeks: rot.plan.weeks,
+              starts: `${WEEKDAY_LABEL[weekdayOf(rot.plan.start)]} ${rot.plan.start}`,
+              ends: rotationEnd(rot.plan),
+              order: rot.plan.order.map((slot) => ({ workout: nameOfSlot(plan, slot, byId), lastDone: lastDone(slot) })),
+              next: nameOfSlot(plan, next, byId),
+              then: then.map((slot) => nameOfSlot(plan, slot, byId)),
+              usualDays: rot.plan.trainingDays.map(weekdayName),
+              today: doneToday
+                ? `done: ${nameOfSlot(plan, doneToday.daySlot as DaySlot, byId)}`
+                : plan.todaySlot ? nameOfSlot(plan, plan.todaySlot, byId) : 'rest',
+              behind: rot.behind,
+              dropped: rot.dropped,
             },
-          }
+          };
+          })()
         : {}),
       week: {
         starting: `${WEEKDAY_LABEL[weekdayOf(from)]} ${from}`,
@@ -367,8 +386,20 @@ export async function buildCoachContext(
         })),
       },
       recentSessions: sessions,
-      otherActivity: activities
-        .filter((row) => row.source !== 'workout')
+      otherActivity: (() => {
+        /* The Food side's own entries too: they reach the shared table only
+           on the next sync, so today's gardening was missing (eval). */
+        const rows = activities.filter((row) => row.source !== 'workout').map((row) => ({ date: row.date, name: row.name, kcal: row.kcal }));
+        const seen = new Set(rows.map((r) => `${r.date}|${r.name.toLowerCase()}`));
+        for (const [date, list] of Object.entries(readFoodDoc()?.exercise ?? {})) {
+          if (date < shiftIso(today, -30) || date > today) continue;
+          for (const e of list ?? []) {
+            const key = `${date}|${String(e.n).toLowerCase()}`;
+            if (!seen.has(key)) { seen.add(key); rows.push({ date, name: e.n, kcal: e.k }); }
+          }
+        }
+        return rows.sort((a, b) => a.date.localeCompare(b.date));
+      })()
         .slice(-20)
         .map((row) => ({
           date: row.date,
