@@ -10,7 +10,8 @@ vi.mock('./supabaseSource', () => ({
 
 import { db } from '../db/db';
 import { seedDatabase } from '../db/seed';
-import { addCoachMemory } from '../db/settings';
+import { addCoachMemory, readTraining, writeTraining } from '../db/settings';
+import { weekdayOf } from './golf';
 import { EXERCISES } from '../db/seed/exercises';
 import { writeApiKey } from './askModel';
 import { shiftIso, todayIso, weekStart } from './format';
@@ -717,6 +718,24 @@ describe('the month the coach can see', () => {
     expect(rounds).toHaveLength(2);
     expect(rounds.find((row) => row.date === shiftIso(todayIso(), 10))?.upcoming).toBe(true);
     expect(rounds.find((row) => row.date === shiftIso(todayIso(), -10))?.upcoming).toBe(false);
+  });
+
+  it('reads the golf habit as a habit: a round is only on a day a round is booked', async () => {
+    /* It told the lifter "golf is tomorrow morning" on a Friday, from the
+       Saturday habit in Settings, with no round booked (2026-12-04). */
+    const tomorrow = shiftIso(todayIso(), 1);
+    await writeTraining({ ...(await readTraining()), golfWeekdays: [weekdayOf(tomorrow)] });
+    let context = await buildCoachContext(EXERCISES);
+    const lifter = context.payload.lifter as Record<string, unknown>;
+    expect(lifter.golfDays).toBeUndefined();
+    expect(lifter.golfUsuallyOn).toHaveLength(1);
+    expect(context.payload.nextGolfRound).toBe('none booked in the next fortnight');
+
+    await db.golfDay.put({ date: tomorrow, status: 'planned', holes: 18 });
+    context = await buildCoachContext(EXERCISES);
+    expect(context.payload.nextGolfRound).toMatch(/\(tomorrow\)$/);
+    const system = (await ask([says('ok')])).sent[0]?.system[0]?.text ?? '';
+    expect(system).toMatch(/never a booking/);
   });
 
   it('sees the life outside the gym, but never double-counts the gym', async () => {

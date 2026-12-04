@@ -71,14 +71,6 @@ export function RotationCard({
   const [confirmEnd, setConfirmEnd] = useState(false);
   const today = todayIso();
 
-  const toggleDay = (day: Weekday) => {
-    if (!rotation) return;
-    const days = rotation.trainingDays.includes(day)
-      ? rotation.trainingDays.filter((d) => d !== day)
-      : [...rotation.trainingDays, day].sort((a, b) => a - b);
-    void writeRotation(block.id, { ...rotation, trainingDays: days });
-  };
-
   if (!rotation) {
     return (
       <>
@@ -205,23 +197,6 @@ export function RotationCard({
           exercisesById={exercisesById}
         />
       </div>
-
-      <Label className="mt-3 block">Days I usually train</Label>
-      <div className="mt-1.5 grid grid-cols-7 gap-1" role="group" aria-label="Days I usually train">
-        {ALL_DAYS.map((day) => (
-          <DayChip
-            key={day}
-            day={day}
-            on={rotation.trainingDays.includes(day)}
-            golf={golfWeekdays.includes(day)}
-            onClick={() => toggleDay(day)}
-          />
-        ))}
-      </div>
-      <p className="mt-1.5 text-[12px] font-medium text-text-dim">
-        A forecast for the week strip, not a booking. Train another day and the next
-        workout comes with you.
-      </p>
 
       {!confirmEnd ? (
         <button
