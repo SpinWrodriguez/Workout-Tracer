@@ -139,6 +139,36 @@ function avgAround(weights: { date: string; kg: number }[], iso: string, min = 3
   return w.length >= min ? w.reduce((s, e) => s + e.kg, 0) / w.length : null;
 }
 
+const sortedWeights = (doc: FoodDoc) => [...(doc.weights ?? [])].sort((a, b) => a.date.localeCompare(b.date));
+
+/**
+ * The burn that would have held their weight steady over the window, as
+ * Settings → Goals works it out: Σeaten − Σactivity − Δkg×7700, over logged
+ * days, with Δkg from 7-day-averaged weight. Flags water-shift events inside.
+ */
+export function impliedBurn(doc: FoodDoc, activity: ActivityByDate, windowDays: number) {
+  const weights = sortedWeights(doc);
+  if (!weights.length) return undefined;
+  const end = weights[weights.length - 1]!.date;
+  const start = shiftIso(end, -windowDays);
+  const wEnd = avgAround(weights, end), wStart = avgAround(weights, start);
+  if (wEnd == null || wStart == null) return undefined;
+  let eaten = 0, ex = 0, n = 0;
+  for (let i = 0; i < windowDays; i++) {
+    const d = dayOf(doc, shiftIso(end, -i), activity);
+    if (d.logged) { eaten += d.eaten.kcal; ex += d.activityKcal; n++; }
+  }
+  if (n < Math.min(14, windowDays * 0.6)) return undefined;
+  const deltaKg = wEnd - wStart;
+  const shifts = (doc.markers ?? []).filter((m) => m.date >= start && m.date <= end).map((m) => `${m.date}: ${m.label}`);
+  return {
+    impliedBurn: round((eaten - ex - deltaKg * 7700) / n),
+    from: start, to: end, loggedDays: n, weightChangeKg: round2(deltaKg),
+    avgEaten: round(eaten / n), avgActivity: round(ex / n),
+    ...(shifts.length ? { waterShiftInWindow: shifts } : {}),
+  };
+}
+
 /* --- always sent ----------------------------------------------------------- */
 
 /**
@@ -186,6 +216,21 @@ export function foodSummary(doc: FoodDoc, activity: ActivityByDate, today = toda
           }
         : {}),
     },
+    /* What the scale says they really burn, next to the setting every net
+       figure is built on. Food answers leaned on a 423 "deficit" while the
+       scale put the real burn ~300 lower (eval, 2026-12-04). */
+    ...(() => {
+      const w4 = impliedBurn(doc, activity, 28), w8 = impliedBurn(doc, activity, 56);
+      if (!w4 && !w8) return {};
+      return {
+        burnCheck: {
+          setting: burnOf(doc),
+          ...(w4 ? { scaleImpliedOver4Weeks: w4.impliedBurn, ...(w4.waterShiftInWindow ? { waterShiftIn4WeekWindow: true } : {}) } : {}),
+          ...(w8 ? { scaleImpliedOver8Weeks: w8.impliedBurn, ...(w8.waterShiftInWindow ? { waterShiftIn8WeekWindow: true } : {}) } : {}),
+          meaning: 'the daily burn their logged eating, activity and weight change imply; when it is below the setting, every net and deficit figure here is that much too kind',
+        },
+      };
+    })(),
     ...(lastWaist
       ? { waist: { cm: lastWaist.cm, on: lastWaist.date, ...(waistPrev ? { change4wCm: round1(lastWaist.cm - waistPrev.cm) } : {}) } }
       : {}),
@@ -285,29 +330,8 @@ export function foodTrend(input: unknown, doc: FoodDoc, activity: ActivityByDate
   }
   const mean = (a: number[]) => (a.length ? round(a.reduce((s, v) => s + v, 0) / a.length) : undefined);
 
-  // the burn that would have held weight steady, as Settings → Goals works it out
-  const weights = [...(doc.weights ?? [])].sort((a, b) => a.date.localeCompare(b.date));
-  const implied = (windowDays: number) => {
-    if (!weights.length) return undefined;
-    const end = weights[weights.length - 1]!.date;
-    const start = shiftIso(end, -windowDays);
-    const wEnd = avgAround(weights, end), wStart = avgAround(weights, start);
-    if (wEnd == null || wStart == null) return undefined;
-    let eaten = 0, ex = 0, n = 0;
-    for (let i = 0; i < windowDays; i++) {
-      const d = dayOf(doc, shiftIso(end, -i), activity);
-      if (d.logged) { eaten += d.eaten.kcal; ex += d.activityKcal; n++; }
-    }
-    if (n < Math.min(14, windowDays * 0.6)) return undefined;
-    const deltaKg = wEnd - wStart;
-    const shifts = (doc.markers ?? []).filter((m) => m.date >= start && m.date <= end).map((m) => `${m.date}: ${m.label}`);
-    return {
-      impliedBurn: round((eaten - ex - deltaKg * 7700) / n),
-      from: start, to: end, loggedDays: n, weightChangeKg: round2(deltaKg),
-      avgEaten: round(eaten / n), avgActivity: round(ex / n),
-      ...(shifts.length ? { waterShiftInWindow: shifts } : {}),
-    };
-  };
+  const weights = sortedWeights(doc);
+  const implied = (windowDays: number) => impliedBurn(doc, activity, windowDays);
 
   const last = weights[weights.length - 1];
   const avg7 = last ? avgAround(weights, last.date, 1) : null;

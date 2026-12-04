@@ -352,6 +352,11 @@ async function exerciseHistory(exercises: Exercise[], input: unknown): Promise<u
     else bySession.set(set.sessionId, [set]);
   }
 
+  /* The range the plan prescribes, so 60x15 reads as three reps past a 5-12
+     range rather than "top of the range" (eval, 2026-12-04). */
+  const prescribed = (await db.blockExercise.where('exerciseId').equals(id).toArray())[0];
+  const low = prescribed?.repRangeLow ?? exercise.repMin;
+  const high = prescribed?.repRangeHigh ?? exercise.repMax;
   const sessions = await db.session.bulkGet([...bySession.keys()]);
   const dated = sessions
     .map((session, index) => ({ session, id: [...bySession.keys()][index] }))
@@ -363,6 +368,7 @@ async function exerciseHistory(exercises: Exercise[], input: unknown): Promise<u
     exerciseId: id,
     name: exercise.name,
     unit: isTimed(exercise) ? 'seconds' : 'reps',
+    ...(low && high ? { prescribedRange: `${low}-${high}` } : {}),
     sessions: dated.map((row) => {
       const rows = bySession.get(row.id ?? '') ?? [];
       const top = topSetOf(rows, exercise);
@@ -379,6 +385,7 @@ async function exerciseHistory(exercises: Exercise[], input: unknown): Promise<u
               weightKg: top.set.weightKg,
               effectiveKg: kg,
               reps: top.set.reps,
+              ...(low && high ? { vsRange: top.set.reps > high ? 'above' : top.set.reps < low ? 'below' : 'within' } : {}),
               rir: top.set.rir,
               estimated1RM: kg !== undefined ? Math.round(estimate1RM(kg, top.set.reps)) : undefined,
             }

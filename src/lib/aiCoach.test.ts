@@ -239,8 +239,11 @@ describe('what the coach is sent', () => {
        here and its data behind three lookups rather than in every prompt.
        Twelfth: checking a rule against what a session held, and soreness as
        recovery, after a sore-legs answer claimed a Friday of squats and RDLs
-       "respected" a no-heavy-spinal-load rule and missed when DOMS peaks. */
-    expect(system.length).toBeLessThan(13500);
+       "respected" a no-heavy-spinal-load rule and missed when DOMS peaks.
+       Thirteenth: a graded eval round (2026-12-04) — the goal read from
+       their notes, rules judged by what they protect, the scale's burn over
+       the setting, lifts judged inside their rep range. */
+    expect(system.length).toBeLessThan(15000);
   });
 
   it('licenses general training knowledge, not just a read of the data', async () => {
@@ -762,7 +765,7 @@ describe('the month the coach can see', () => {
     context = await buildCoachContext(EXERCISES);
     expect(context.payload.nextGolfRound).toMatch(/\(tomorrow\)$/);
     const system = (await ask([says('ok')])).sent[0]?.system[0]?.text ?? '';
-    expect(system).toMatch(/never a booking/);
+    expect(system).toMatch(/describe habits, never bookings/);
   });
 
   it('sees the life outside the gym, but never double-counts the gym', async () => {
