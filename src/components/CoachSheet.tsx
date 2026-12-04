@@ -10,7 +10,7 @@ import {
 } from '../lib/aiCoach';
 
 /* -------------------------------------------------------------------------- */
-/*  Ask about your own training.                                             */
+/*  Ask your coach: training, food or both (one coach since 2026-12-04).     */
 /*                                                                           */
 /*  The one place in the app where the model answers in prose. Everything     */
 /*  else it does is constrained selection with a validator behind it, so this */
@@ -25,9 +25,9 @@ import {
 
 /** Offered on an empty sheet. Questions the data can actually answer. */
 const STARTERS = [
+  "I'm hungry. What should I eat?",
   'Is my squat actually moving?',
-  'What did I leave unfinished recently?',
-  'What is short this week, and what should I add?',
+  'How is my week going?',
 ];
 
 const TOOL_LABEL: Record<string, string> = {
@@ -35,6 +35,9 @@ const TOOL_LABEL: Record<string, string> = {
   exercise_detail: 'read an exercise',
   exercise_history: 'read your logged sets',
   session_detail: 'read that session',
+  food_log: 'read your food log',
+  food_library: 'searched your saved food',
+  food_trend: 'read your food trend',
 };
 
 /** What one answer looked at, kept beside the turn it belongs to. */
@@ -241,7 +244,7 @@ export function CoachSheet({
           </span>
         </div>
         <p className="mt-1 text-[13px] text-text-dim">
-          Answers come from your own logged sets and this week's plan. The thread is kept
+          Answers come from your own training and food logs. The thread is kept
           for {MEMORY_DAYS} days, so you can come back to it.
         </p>
       </div>
@@ -337,8 +340,8 @@ export function CoachSheet({
               void ask(question);
             }
           }}
-          placeholder="Ask about your training"
-          aria-label="Ask about your training"
+          placeholder="Ask your coach"
+          aria-label="Your question"
           className="min-w-0 flex-1 resize-none overflow-y-auto rounded-2xl bg-surface px-4 py-3 text-[15px] leading-snug outline-none"
         />
         <button

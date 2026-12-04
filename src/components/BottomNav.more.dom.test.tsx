@@ -37,12 +37,12 @@ describe('the merged nav: the rest', () => {
 
   it('shows the coach button only when a model can answer, and opens it', async () => {
     const { unmount } = draw(<BottomNav tab="dashboard" onTab={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: 'Ask about my training' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ask your coach' })).toBeNull();
     unmount();
     const onCoach = vi.fn();
     const onTab = vi.fn();
     draw(<BottomNav tab="dashboard" onTab={onTab} onCoach={onCoach} />);
-    await user().click(screen.getByRole('button', { name: 'Ask about my training' }));
+    await user().click(screen.getByRole('button', { name: 'Ask your coach' }));
     expect(onCoach).toHaveBeenCalledTimes(1);
     expect(onTab).not.toHaveBeenCalled();
   });

@@ -233,8 +233,10 @@ describe('what the coach is sent', () => {
        caps, after the workout screen said "go up" on a chop the lifter
        could not load further without turning it into an arm heave. Tenth:
        what they ate, after "I'm still hungry" got "eat to satisfy it" on a
-       day already over its calorie target. */
-    expect(system.length).toBeLessThan(10500);
+       day already over its calorie target. Eleventh: the food coach folded
+       in (2026-12-04) — one coach for training and food, its reading rules
+       here and its data behind three lookups rather than in every prompt. */
+    expect(system.length).toBeLessThan(12500);
   });
 
   it('licenses general training knowledge, not just a read of the data', async () => {
@@ -259,6 +261,8 @@ describe('what the coach is sent', () => {
       'exercise_history',
       'session_detail',
       'food_log',
+      'food_library',
+      'food_trend',
       'save_memory',
     ]);
     /* A schema would bar the tool_use blocks this shape exists for. `effort`

@@ -41,12 +41,14 @@ Food still works, but its AI features fail.
 Real-image photo storage with thumbnails, the AI key moving to the server function, switching the
 Nutrition address over, one Coach, plan-based calorie targets, the combined Progress view.
 
-## The two coaches see each other (2026-12-04)
+## One coach (2026-12-04)
 
-Still two coaches (training: Claude with lookups, `aiCoach.ts`; food: GPT-4o, `src/food/api.js` `aiDayChat`), but neither answers from half the day any more. `src/lib/crossCoach.ts` builds:
+There is one coach: the black centre button, the same on every screen. The Food screen's "Ask about food" chat (GPT-4o, `aiDayChat`) and its two shortcuts ("Summarise my week", "Plan today's empty meals") are gone, at the user's request; they never used the shortcuts.
 
-- `trainingDigest()` for the food coach, read fresh with each question in `AiChat.jsx`: the last 7 days of sessions (minutes, sets, muscles; exercises for today and yesterday), golf either side of today, what the plan has still to do today and next, and the training coach's last three saved notes. Rendered as the TRAINING block of the food prompt; the prompt says its calories are already in the exercise lines.
-- `foodDigest()` in every training-coach context (`food`): today's meals (eaten or only planned) against the targets, the six days before, the daily burn setting. Read from `localStorage['nt-v2']`, which the Food screens write on every change.
-- `foodLog()` behind the training coach's `food_log` tool: any day, or up to 14, meal by meal.
+The coach is the training coach's engine (Claude with lookups, memory and streaming, `aiCoach.ts`) with the food coach's knowledge folded in:
 
-The coaches do not call each other: each reads the other side's data directly, so one question is still one reply.
+- **Persona**: strength coach and sports dietitian in one; strict, honest and blunt about behaviour, as the user asked of the food coach. It works out what a question needs and looks it up; it never asks whether a question is about food or training.
+- **Always sent** (`food` in the context, `src/lib/coachFood.ts` `foodContext`): targets, the daily burn setting, today's meals (eaten or only planned), today's activity and net, each day of this week with its deficit, waist, water-shift markers. Activity is the Food screen's: typed entries plus sessions and golf that log themselves (`autoActivity.js`).
+- **Lookups** (`coachTools.ts`): `food_log` (any day or up to 14, meal by meal, with activity and deficit), `food_library` (saved meals and ingredient facts), `food_trend` (weekly averages, weekday vs weekend, the implied burn over 4/8/12 weeks flagging water shifts, weight 7-day average and 4-week rate, waist).
+- **Weight**: the coach's weekly weights merge the Food side's weigh-ins (Progress logs there) over `sharedBodyWeight`, which only catches up on the next sync.
+- The food coach's reading rules moved across as principles, not thresholds: eyeballed items ±25%, ingredient facts as ground truth, judge weight by the 7-day average and 4-week rate, water shifts make the scale under-read fat loss, think in weeks, a hard day may earn more food as a judgement.

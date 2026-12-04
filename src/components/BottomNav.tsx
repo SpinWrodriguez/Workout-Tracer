@@ -107,7 +107,7 @@ export function BottomNav({
               tap();
               onCoach();
             }}
-            aria-label="Ask about my training"
+            aria-label="Ask your coach"
             className="absolute -top-6 left-1/2 flex size-14 -translate-x-1/2 items-center justify-center rounded-full bg-cta text-bg"
           >
             <svg viewBox="0 0 24 24" className="size-6" fill="none" aria-hidden="true">

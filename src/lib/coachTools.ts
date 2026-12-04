@@ -32,7 +32,7 @@ import type { Exercise, MovementPattern, MuscleId, SetLog } from '../db/types';
 import { effectiveKg } from './load';
 import { estimate1RM } from './stats';
 import { isTimed } from './repUnit';
-import { foodLog } from './crossCoach';
+import { FOOD_TOOL_NAMES, runFoodTool } from './coachFood';
 
 /*
  * The patterns, listed here rather than imported: this is the enum the model
@@ -135,15 +135,43 @@ export const COACH_TOOLS: unknown[] = [
   {
     name: 'food_log',
     description:
-      'What the lifter ate, from the Food side of the app: one day, or up to 14 days ' +
-      'ending on it, meal by meal with each item\'s kcal and macros, the day\'s eaten ' +
-      'totals, and their targets. Meals not marked eaten are a plan, not food eaten. ' +
-      'Use it when a question needs more than the food summary in the context.',
+      'What they ate, from the Food side: one day, or up to 14 days ending on it, meal by ' +
+      'meal with each item\'s kcal and macros (eyeballed items marked), the day\'s eaten ' +
+      'totals, its activity and its deficit (burn setting + activity − eaten). Meals not ' +
+      'marked eaten are a plan, not food eaten.',
     input_schema: {
       type: 'object',
       properties: {
         date: { type: 'string', description: 'The last day to return, YYYY-MM-DD. Defaults to today.' },
         days: { type: 'integer', description: 'How many days ending on date, 1 to 14. Defaults to 1.' },
+      },
+    },
+  },
+  {
+    name: 'food_library',
+    description:
+      'Their saved meals and their ingredient library, with kcal and macros per serving ' +
+      '(ingredients per their stated amount, e.g. per 60 g). Ingredient facts are personal ' +
+      'ground truth. Use it to suggest food from what they actually eat, or to check a food.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Words that must all appear in the name. Omit for everything.' },
+        kind: { type: 'string', enum: ['meal', 'ingredient'], description: 'Only meals or only ingredients.' },
+      },
+    },
+  },
+  {
+    name: 'food_trend',
+    description:
+      'The cut over time: for each of the last weeks, logged days and the average kcal, ' +
+      'protein, activity and deficit; weekday vs weekend kcal over 28 days; the burn that ' +
+      'would have held their weight steady over 4, 8 and 12 weeks (flagging water-shift ' +
+      'events inside the window); the weight 7-day average and 4-week rate; waist.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        weeks: { type: 'integer', description: 'How many weeks back, this week first, 1 to 12. Defaults to 4.' },
       },
     },
   },
@@ -176,7 +204,7 @@ export const COACH_TOOL_NAMES = [
   'exercise_detail',
   'exercise_history',
   'session_detail',
-  'food_log',
+  ...FOOD_TOOL_NAMES,
   'save_memory',
 ];
 
@@ -451,9 +479,9 @@ export async function runCoachTool(
     if (name === 'session_detail') {
       return { content: JSON.stringify(await sessionDetail(exercises, input)), isError: false };
     }
-    if (name === 'food_log') {
-      const out = foodLog(input);
-      return { content: JSON.stringify(out), isError: 'error' in out };
+    if ((FOOD_TOOL_NAMES as readonly string[]).includes(name)) {
+      const out = await runFoodTool(name, input);
+      return { content: JSON.stringify(out), isError: typeof out === 'object' && out !== null && 'error' in out };
     }
     if (name === 'save_memory') {
       return await saveMemory(input);

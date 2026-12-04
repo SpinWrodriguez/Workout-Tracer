@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
-import { ChevronLeft, ChevronRight, MessageSquare } from 'lucide-react';
-import { T, NF, sf, SLOTS, toArr, one, sumSlot, isSkipOnly, getDayMeta, localDateISO, shiftISO, pickItemMeta } from './constants.js';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { T, NF, sf, SLOTS, toArr, one, sumSlot, isSkipOnly, localDateISO, pickItemMeta } from './constants.js';
 import { useFood } from './FoodProvider.jsx';
 import { LoginScreen } from './components/LoginScreen.jsx';
 import { useItemSheet } from './hooks/useItemSheet.js';
@@ -11,13 +11,12 @@ import { AddItemSheet } from './components/AddItemSheet.jsx';
 import { AnalyzeSheet } from './components/AnalyzeSheet.jsx';
 import { SettingsTab } from './components/SettingsTab.jsx';
 import { SavedMealsTab } from './components/SavedMealsTab.jsx';
-import { aiWeeklySummary, aiGenerateDayPlan, compressImage } from './api.js';
+import { compressImage } from './api.js';
 import { pastMealIndex } from './pastMeals.js';
 
 // Heavy, not-on-first-paint pieces load on demand: Progress pulls in recharts, and the
 // Coach chat is never needed to see today's food.
 const ProgressTab = lazy(() => import('./components/ProgressTab.jsx').then(m => ({ default: m.ProgressTab })));
-const AiChat      = lazy(() => import('./components/AiChat.jsx').then(m => ({ default: m.AiChat })));
 
 const TabFallback = () => (
   <div style={{ padding:'40px 16px', textAlign:'center', ...NF, fontSize:13, color:T.muted }}>Loading…</div>
@@ -96,7 +95,6 @@ export default function FoodApp({ view = 'log', onOpenDay = () => {} }) {
 
   const todayISO = localDateISO();
 
-  const [chatOpen, setChatOpen] = useState(false);
 
   const handleSignOut = async () => {
     app.clearLocalData();
@@ -133,51 +131,9 @@ export default function FoodApp({ view = 'log', onOpenDay = () => {} }) {
     setClipboard(null);
   };
 
-  /* ── AI callbacks passed to ProgressTab ── */
-  const onAiSummary = async () => {
-    const days = app.weekDates.map(date => {
-      const dm = getDayMeta(date);
-      const s  = app.data.selections[date] || {};
-      const c  = app.data.checked[date]    || {};
-      return {
-        date,
-        label: dm.name,
-        slots: SLOTS.map(sl => ({
-          key:   sl.key,
-          label: sl.label,
-          items: toArr(s[sl.key]).map(v => one(v)).filter(Boolean),
-        })),
-        checked: c,
-      };
-    }).filter(d => d.slots.some(s => s.items.length > 0));
-    if (!days.length) throw new Error('No meals logged this week yet.');
-    return aiWeeklySummary({ weekLabel, days, weights: app.weights, goals: app.goals });
-  };
-
-  const onAiPlan = async () => {
-    const dm = getDayMeta(day);
-    const s  = app.data.selections[day] || {};
-    const slotInfo = SLOTS.map(sl => {
-      const items = toArr(s[sl.key]).map(v => one(v)).filter(v => v && !v.skip);
-      return { key: sl.key, label: sl.label, hasItems: items.length > 0, summary: items.map(i => i.n).join(', ') };
-    });
-    const emptySlots    = slotInfo.filter(s => !s.hasItems).map(s => s.key);
-    const filledSummary = slotInfo.filter(s => s.hasItems).map(s => `${s.label}: ${s.summary}`).join('; ');
-    const plan = await aiGenerateDayPlan({
-      savedMeals: app.savedMeals.filter(m => m.kind !== 'ingredient'), goals: app.goals,
-      dayLabel: dm.name, emptySlots, filledSummary,
-    });
-    app.applyDayPlan(day, plan);
-  };
-
   const paneBar = (
     <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:8, marginBottom:12 }}>
       <Segmented value={foodPane} onChange={setFoodPane} options={[['plan','Log'],['saved','Saved']]} />
-      <button onClick={() => setChatOpen(true)} aria-label="Ask about food"
-        style={{ display:'flex', alignItems:'center', gap:6, height:32, padding:'0 12px', borderRadius:99, border:'none',
-          background:T.surface2, color:T.ink, fontSize:12.5, fontWeight:700, cursor:'pointer' }}>
-        <MessageSquare size={14} /> Ask about food
-      </button>
     </div>
   );
 
@@ -335,39 +291,6 @@ export default function FoodApp({ view = 'log', onOpenDay = () => {} }) {
           />
         )}
       </div>
-
-      {/* ── the food coach, from "Ask about food" ── */}
-      {view === 'log' && <Suspense fallback={null}>
-      <AiChat open={chatOpen} onClose={() => setChatOpen(false)} onAiSummary={onAiSummary} onAiPlan={onAiPlan} dayContext={{
-        dayName: meta.name,
-        hour:    new Date().getHours(),
-        goals:   app.goals,
-        eaten:   eaten,
-        exercise: app.exercise,
-        ingredients: app.ingredientsList,
-        savedMeals: app.savedMeals.filter(m => m.kind !== 'ingredient').map(m => ({ n: m.n, k: m.k, p: m.p, c: m.c, f: m.f })),
-        weeklyAvg: app.weeklyAvg,
-        weeklyDeficit: app.weeklyDeficit,
-        weekDays: app.weeklyNutrition.map(d => ({
-          date: d.date, day: d.day, eaten: d.eaten,
-          exercise: toArr(app.exerciseByDate[d.date]),
-          checked: Object.values(app.data.checked[d.date] || {}).some(Boolean),
-        })),
-        recentExercise: Object.entries(app.exerciseByDate || {})
-          .filter(([date, arr]) => arr?.length && date >= shiftISO(todayISO, -14) && date < app.weekStart)
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([date, arr]) => ({ date, entries: arr })),
-        wStats: app.wStats,
-        waistStats: app.waistStats,
-        splitAvg: app.splitAvg,
-        markers: app.markers,
-        slots:   SLOTS.map(s => ({
-          label:   s.label,
-          items:   toArr(sel[s.key]).map(v => one(v)).filter(Boolean),
-          checked: !!chk[s.key],
-        })),
-      }} />
-      </Suspense>}
 
       {/* ── add / edit item sheet (plan) ── */}
       {open && (

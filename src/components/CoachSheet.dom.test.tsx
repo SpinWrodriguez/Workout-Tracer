@@ -156,13 +156,13 @@ describe('typing a long question', () => {
        slid out of sight and the cursor went with it, so you could not see the
        word you were typing. */
     openSheet();
-    const box = await screen.findByLabelText('Ask about your training');
+    const box = await screen.findByLabelText('Your question');
     expect(box.tagName).toBe('TEXTAREA');
   });
 
   it('sends on Enter, the way the single-line box used to', async () => {
     const ui = openSheet();
-    const box = await screen.findByLabelText('Ask about your training');
+    const box = await screen.findByLabelText('Your question');
     await ui.type(box, 'is my squat moving?');
     await ui.keyboard('{Enter}');
 
@@ -173,7 +173,7 @@ describe('typing a long question', () => {
 
   it('keeps Shift+Enter for a new line rather than firing the question off', async () => {
     const ui = openSheet();
-    const box = await screen.findByLabelText('Ask about your training');
+    const box = await screen.findByLabelText('Your question');
     await ui.type(box, 'first line');
     await ui.keyboard('{Shift>}{Enter}{/Shift}');
     await ui.type(box, 'second line');
@@ -217,7 +217,7 @@ describe('a conversation that survives the sheet closing', () => {
     const next = openSheet();
     await waitFor(() => expect(screen.getByText('Yes — up 5kg.')).toBeTruthy());
 
-    await next.type(screen.getByLabelText('Ask about your training'), 'what about the bench?');
+    await next.type(screen.getByLabelText('Your question'), 'what about the bench?');
     await next.click(screen.getByRole('button', { name: 'Ask' }));
 
     await waitFor(() => {
