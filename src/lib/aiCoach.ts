@@ -592,10 +592,14 @@ export function parseTurns(value: unknown): CoachTurn[] {
 /** The conversation so far, wire-shaped. Assistant turns replay unchanged. */
 function wireMessages(turns: CoachTurn[], question: string): unknown[] {
   return [
+    /* Earlier answers go back as their text. On Sonnet 5.5 a thinking block
+       is bound to the exact conversation that produced it, and trimTurns drops
+       the oldest turns, so replaying old blocks could be refused. Within one
+       question the loop only appends, so its blocks still go back unchanged. */
     ...trimTurns(turns).turns.map((turn) =>
       turn.role === 'user'
         ? { role: 'user', content: turn.text }
-        : { role: 'assistant', content: turn.content },
+        : { role: 'assistant', content: turn.text },
     ),
     { role: 'user', content: question },
   ];

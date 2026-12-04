@@ -27,7 +27,9 @@ const ANTHROPIC_VERSION = '2023-06-01';
 
 /* One user, one app. Pinned here so a stolen session cannot run up a bill on a
    bigger model or a huge completion than the app ever asks for. */
-const ALLOWED_MODELS = new Set(['claude-sonnet-5']);
+/* Both while the app moves from Sonnet 5 to 5.5 (2026-12-04): deploy this
+   first and either version of the app keeps working. */
+const ALLOWED_MODELS = new Set(['claude-sonnet-5-5', 'claude-sonnet-5']);
 const MAX_TOKENS_CEILING = 16000;
 
 const CORS = {

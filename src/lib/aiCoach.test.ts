@@ -459,6 +459,29 @@ describe('when it will not stop asking', () => {
   });
 });
 
+describe('earlier answers in a kept thread', () => {
+  it('go back as their text, never their thinking blocks', async () => {
+    /* Sonnet 5.5 binds a thinking block to the exact conversation that
+       produced it, and the oldest turns are trimmed away, so an old block
+       replayed into a shorter history could be refused (2026-12-04). */
+    const { fetchImpl, sent } = transport([says('Fine.')]);
+    const context = await buildCoachContext(EXERCISES);
+    await askCoach({
+      question: 'and now?',
+      turns: [
+        { role: 'user', text: 'earlier' },
+        { role: 'assistant', text: 'Earlier answer.', content: [{ type: 'thinking', thinking: '', signature: 'sig' }, { type: 'text', text: 'Earlier answer.' }] },
+      ],
+      exercises: EXERCISES,
+      context,
+      fetchImpl,
+    });
+    const assistant = sent[0]?.messages.find((m) => m.role === 'assistant');
+    expect(assistant?.content).toBe('Earlier answer.');
+    expect(JSON.stringify(sent[0]?.messages)).not.toContain('thinking');
+  });
+});
+
 describe('when the model cannot be reached', () => {
   it('reports it and keeps the conversation as it was', async () => {
     const failing = (async () => {

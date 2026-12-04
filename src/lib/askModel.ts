@@ -24,7 +24,8 @@ import { getSupabase, isSupabaseConfigured } from './supabaseSource';
 import { sseEvents } from './sse';
 
 /*
- * Sonnet 5. Structured outputs and adaptive thinking both need a current
+ * Sonnet 5.5 (from Sonnet 5, 2026-12-04: same list prices, cheaper cache
+ * reads). Structured outputs and adaptive thinking both need a current
  * model; within those, this is the cheapest one that reliably holds a 73-row
  * constrained selection together. Roughly a third of Opus 5 per generation,
  * which for twenty workouts a month is the difference between a $5 top-up
@@ -33,7 +34,7 @@ import { sseEvents } from './sse';
  * Changing this means changing ALLOWED_MODELS in the Edge Function too, or the
  * relay rejects the request. askModel.test.ts asserts the two agree.
  */
-export const MODEL = 'claude-sonnet-5';
+export const MODEL = 'claude-sonnet-5-5';
 /** List price per million tokens, for one model. */
 export interface TokenPrices {
   input: number;
@@ -54,7 +55,7 @@ export interface TokenPrices {
  * and still have to be priced correctly.
  */
 const PRICES: Record<typeof MODEL, TokenPrices> = {
-  'claude-sonnet-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
 };
 
 export const PRICE_PER_MTOK: TokenPrices = PRICES[MODEL];
