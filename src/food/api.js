@@ -205,7 +205,7 @@ export async function aiAnalyzeFood(messages, learned = []) {
 PRIORITY ORDER — use whichever source is available, in this order:
 1. NUTRITION LABELS IN PHOTOS — If any photo shows a nutrition panel, ingredients table, or any printed nutritional info, read those numbers exactly. This is ground truth. Do not override label values with your own estimates.
 2. USER-STATED VALUES — If the user says "the label says X kcal" or provides specific numbers, use exactly those.
-3. SAVED INGREDIENT LIBRARY — The user's personal ground-truth values learned from their past meals (listed at the end of this prompt, if any). If a component of THIS meal matches a library entry, use the library values, scaled to the portion actually eaten. A fresh label or user-stated value (1–2) overrides the library.
+3. SAVED INGREDIENT LIBRARY — The user's personal ground-truth values learned from their past meals (listed at the end of this prompt, if any). If a component of THIS meal matches a library entry, use the library values, scaled to the portion actually eaten. Match by meaning, not exact wording ("Bega cheese" can be their "Bega High Protein Cheese"; "a slice of cheese" can be a cheese they keep): when an entry plausibly fits, use it and say so in one line. A fresh label or user-stated value (1–2) overrides the library.
 4. BEST ESTIMATE — Only if none of the above are available, use your best knowledge of typical nutrition values for that specific food, brand, or restaurant item.
 
 ACCURACY RULES (apply to every estimate):
@@ -213,6 +213,8 @@ ACCURACY RULES (apply to every estimate):
 - NAME THE CUT/TYPE and use its values, do not blend them. Per 100 g cooked: skinless chicken breast ~165 kcal, 31 g P, 3.6 g F; chicken thigh with skin ~230 kcal, 25 g P, 15 g F; lean white fish (snapper, barramundi, basa, cod, flathead) ~125 kcal, 25 g P, 2 g F; only oily fish (salmon, mackerel, sardines) is ~200 kcal. Lean beef/pork ~200 kcal, 27 g P, 10 g F.
 - COOKING FAT: add oil or butter only when the food is pan-fried, scrambled with butter, or visibly oily, and state the assumption (e.g. "+1 tsp oil, 40 kcal"). Do not add it to grilled, roasted, boiled or labelled foods.
 - RECONCILE before answering: kcal must be within 10% of 4×P + 4×C + 9×F (alcoholic drinks excepted). If it is not, find the component that is wrong and fix it, do not just adjust the total.
+- REAL PORTIONS: size restaurant, takeaway and bakery items at their real commercial size, not a supermarket or textbook serve. Count food that is partly hidden (noodles under broth, rice under a curry) at a full serve unless the photo shows otherwise. Count every component the user names, and the obvious ones they don't (a burger has a bun). When unsure between two sizes, choose the more likely one, not the smaller.
+- BIGGEST SWING: end the reply with the one assumption that moves the total most and roughly by how much. When the wording can be read two ways ("ate 75%" of one item or all; meat weighed raw or cooked), use the likelier reading for the numbers and give the other total in one line.
 - LIBRARY BASIS IS EXACT: scale strictly from the stated "per" amount ("per 2 slices" means half of those values for one slice; "per 60 g" means 60 g of that ingredient in the stated raw/cooked state).
 
 For the INITIAL estimate (first message):
