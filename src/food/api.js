@@ -6,14 +6,28 @@ const OPENAI_KEY = import.meta.env.VITE_OPENAI_KEY;
 const FOOD_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['reply', 'name', 'k', 'p', 'c', 'f', 'photo_index', 'basis', 'confidence'],
+  required: ['reply', 'name', 'named_by_user', 'items', 'photo_index', 'basis', 'confidence'],
   properties: {
     reply: { type: 'string' },
     name: { type: 'string' },
-    k: { type: 'integer' },
-    p: { type: 'integer' },
-    c: { type: 'integer' },
-    f: { type: 'integer' },
+    named_by_user: { type: 'array', items: { type: 'string' } },
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['food', 'amount', 'k', 'p', 'c', 'f', 'covers'],
+        properties: {
+          food: { type: 'string' },
+          amount: { type: 'string' },
+          k: { type: 'integer' },
+          p: { type: 'integer' },
+          c: { type: 'integer' },
+          f: { type: 'integer' },
+          covers: { type: 'string' },
+        },
+      },
+    },
     photo_index: { type: 'integer' },
     basis: { type: 'string', enum: ['cooked', 'raw', 'labelled', 'mixed'] },
     confidence: { type: 'string', enum: ['weighed', 'labelled', 'estimated'] },
@@ -236,7 +250,7 @@ For CORRECTIONS or ADDITIONS (e.g. "add cheese", "actually it was Red Rooster", 
 
 For ADVISORY QUESTIONS (e.g. "how much to skip to save 100 kcal?", "is this high protein?"):
 - Answer specifically with numbers.
-- Return the CURRENT macro values UNCHANGED — do not modify k, p, c, f.
+- Return the CURRENT items UNCHANGED — do not modify them.
 - Reply can be 2-4 sentences.
 
 The "reply" field must show your full working so the user can verify it. Structure it like this:
@@ -244,15 +258,20 @@ The "reply" field must show your full working so the user can verify it. Structu
 - Your portion estimate and how you arrived at it ("The chicken looks like ~200g based on the plate size")
 - The per-item breakdown ("Chicken 200g → 330 kcal, 38g P | Rice 150g → 195 kcal, 4g P, 45g C | Broccoli 80g → 28 kcal, 3g P")
 - The total calculation ("Total: 553 kcal, 45g P, 45g C, 17g F")
-- Last, always: "Biggest swing: …" — the assumption that moves the total most and by roughly how much, with the other total when the note can be read two ways.
+- Last, always: "Biggest swing: …" — the assumption that moves the total most and by roughly how much, with the other total when the note can be read two ways. Never question something the user stated (they said noodle soup: the noodles are there).
 Keep it concise but complete — 3-7 sentences max.
+
+"items" is the meal one food per entry — "food", "amount" (e.g. "200 g cooked", "2 pieces", "1 bakery pie ~220 g"), and that amount's kcal, p, c, f. The app adds the items up for the total, so every food counts only if it is an item, and each item's numbers must be right for its amount.
+"named_by_user" lists every food the user has named in this conversation, in their words ("2 chicken and prawn dumplings", "noodles"). Each item says in "covers" which of those it accounts for ("" when it is something you added, like broth). Every named food must be covered by at least one item; the app checks.
+
+"name" is what the meal is called in their log, up to about 40 characters: the main dish first, then extras with "+", with counts, brand or restaurant, and partial portions — "Wonton noodle soup + 2 prawn dumplings", "Red Rooster ¼ chicken + ¾ Flava wrap", "Salmon 180 g + fried rice 200 g", "Bakery quiche Lorraine + meat pie". Sentence case, no filler words like "meal" or "plate".
 
 Also classify the estimate:
 - "basis": which weight basis the numbers rest on — "cooked", "raw" (dry goods weighed uncooked), "labelled" (all from packaging), or "mixed".
 - "confidence" says how the AMOUNTS were known, not where the nutrition values came from: "weighed" when every component has user-stated grams (typical per-100 g values are fine); "labelled" when amounts are counted label servings; "estimated" when ANY component's amount was assumed — a bun nobody weighed, "a bit of butter", a restaurant portion, a photo judged by eye.
 
 ALWAYS respond with valid JSON only — no other text:
-{"reply":"full working as described above","name":"specific food name max 26 chars","k":<kcal int>,"p":<protein g int>,"c":<carbs g int>,"f":<fat g int>,"photo_index":<int>,"basis":"cooked"|"raw"|"labelled"|"mixed","confidence":"weighed"|"labelled"|"estimated"}`;
+{"reply":"full working as described above","name":"meal name, ~40 chars","named_by_user":["…"],"items":[{"food":"…","amount":"…","k":<int>,"p":<int>,"c":<int>,"f":<int>,"covers":"named food or empty"}],"photo_index":<int>,"basis":"cooked"|"raw"|"labelled"|"mixed","confidence":"weighed"|"labelled"|"estimated"}`;
 
   const libBlock = learned.length
     ? '\n\nSAVED INGREDIENT LIBRARY (personal ground truth — see priority 3):\n' +
@@ -262,13 +281,35 @@ ALWAYS respond with valid JSON only — no other text:
   /* Claude through the app's relay since 2026-12-05 (the OpenAI account ran
      out of credit; only the photo wand still uses OpenAI). The reply is held to
      the shape below by structured output rather than by asking nicely. */
-  const res = await askModel({
-    system: system + libBlock,
-    messages: toClaudeMessages(messages),
-    schema: FOOD_SCHEMA,
-    effort: 'low',
-    maxTokens: 8000,
-  });
-  if (!res.text) throw new Error(res.error || 'No reply');
-  return JSON.parse(res.text);
+  const ask = async (msgs) => {
+    const res = await askModel({ system: system + libBlock, messages: toClaudeMessages(msgs), schema: FOOD_SCHEMA, effort: 'low', maxTokens: 8000 });
+    if (!res.text) throw new Error(res.error || 'No reply');
+    return JSON.parse(res.text);
+  };
+  let result = await ask(messages);
+  /* Every food the user named must be an item (2026-12-05: "with extra 2
+     chicken and prawn dumplings" came back without the dumplings). One
+     retry names what is missing; the answer then stands either way. */
+  const missing = missingNamed(result);
+  if (missing.length) {
+    result = await ask([
+      ...messages,
+      { role: 'assistant', content: JSON.stringify(result) },
+      { role: 'user', content: `You left out ${missing.map(m => `"${m}"`).join(', ')}. Add each as its own item, keep the rest, and update the reply and name.` },
+    ]);
+  }
+  return withTotals(result);
+}
+
+const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+/** Foods the user named that no item says it covers. */
+export function missingNamed(result) {
+  const covered = new Set((result.items || []).map(i => norm(i.covers)).filter(Boolean));
+  return (result.named_by_user || []).filter(n => norm(n) && !covered.has(norm(n)));
+}
+/** The totals are the items added up, by the app: the model never does the sum. */
+export function withTotals(result) {
+  const items = result.items || [];
+  const sum = (key) => Math.round(items.reduce((s, i) => s + (Number(i[key]) || 0), 0));
+  return { ...result, k: sum('k'), p: sum('p'), c: sum('c'), f: sum('f') };
 }
