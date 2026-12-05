@@ -92,6 +92,14 @@ export interface AskOptions {
    * the violations it has to fix, so it repairs rather than starts over.
    */
   priorTurns?: { role: 'assistant' | 'user'; content: string }[];
+  /**
+   * The whole conversation, when a caller has one: content may be blocks,
+   * images included (the food photo estimate, 2026-12-05). Replaces `user`
+   * and `priorTurns`.
+   */
+  messages?: { role: 'assistant' | 'user'; content: unknown }[];
+  /** Thinking depth; low unless a caller needs more. */
+  effort?: 'low' | 'medium' | 'high';
   maxTokens?: number;
   signal?: AbortSignal;
 }
@@ -166,7 +174,7 @@ export function buildRequest(options: AskOptions): Record<string, unknown> {
        * was most of a twelve-second wait. Raise it if the picks get worse;
        * the numbers to judge that by are in Settings.
        */
-      effort: 'low',
+      effort: options.effort ?? 'low',
       /*
        * type and schema, and nothing else. An extra key here — a `name` for the
        * schema, which seemed harmless — is an unknown field, and the Messages
@@ -175,7 +183,7 @@ export function buildRequest(options: AskOptions): Record<string, unknown> {
       format: { type: 'json_schema', schema: options.schema },
     },
     system: plainSystem(options.system),
-    messages: [
+    messages: options.messages ?? [
       { role: 'user', content: options.user },
       ...(options.priorTurns ?? []).map((turn) => ({ role: turn.role, content: turn.content })),
     ],

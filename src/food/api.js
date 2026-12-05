@@ -1,4 +1,41 @@
+import { askModel } from '../lib/askModel';
+
 const OPENAI_KEY = import.meta.env.VITE_OPENAI_KEY;
+
+/* The food estimate's reply, as Claude must return it. */
+const FOOD_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['reply', 'name', 'k', 'p', 'c', 'f', 'photo_index', 'basis', 'confidence'],
+  properties: {
+    reply: { type: 'string' },
+    name: { type: 'string' },
+    k: { type: 'integer' },
+    p: { type: 'integer' },
+    c: { type: 'integer' },
+    f: { type: 'integer' },
+    photo_index: { type: 'integer' },
+    basis: { type: 'string', enum: ['cooked', 'raw', 'labelled', 'mixed'] },
+    confidence: { type: 'string', enum: ['weighed', 'labelled', 'estimated'] },
+  },
+};
+
+/* The analyze sheet keeps its chat in the OpenAI shape (image_url data URLs,
+   the assistant's JSON as text); Claude wants image blocks. */
+function imageBlock(url) {
+  const m = /^data:(image\/[a-z+.-]+);base64,(.*)$/i.exec(url || '');
+  return m
+    ? { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } }
+    : { type: 'image', source: { type: 'url', url } };
+}
+export function toClaudeMessages(messages) {
+  return messages.map(m => ({
+    role: m.role === 'assistant' ? 'assistant' : 'user',
+    content: typeof m.content === 'string'
+      ? m.content
+      : m.content.map(part => part.type === 'image_url' ? imageBlock(part.image_url?.url) : { type: 'text', text: part.text ?? '' }),
+  }));
+}
 
 const OPENAI_URL     = 'https://api.openai.com/v1/chat/completions';
 const OPENAI_HEADERS = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${OPENAI_KEY}` };
@@ -217,16 +254,16 @@ ALWAYS respond with valid JSON only — no other text:
       learned.map(i => `- ${i.n} — per ${i.per || 'serving'}: ${i.k} kcal, ${i.p}g P, ${i.c}g C, ${i.f}g F`).join('\n')
     : '';
 
-  const res = await fetch(OPENAI_URL, {
-    method: 'POST', headers: OPENAI_HEADERS,
-    body: JSON.stringify({
-      model: 'gpt-4o',
-      messages: [{ role: 'system', content: system + libBlock }, ...messages],
-      temperature: 0.3,
-      response_format: { type: 'json_object' },
-    }),
+  /* Claude through the app's relay since 2026-12-05 (the OpenAI account ran
+     out of credit; only the photo wand still uses OpenAI). The reply is held to
+     the shape below by structured output rather than by asking nicely. */
+  const res = await askModel({
+    system: system + libBlock,
+    messages: toClaudeMessages(messages),
+    schema: FOOD_SCHEMA,
+    effort: 'low',
+    maxTokens: 8000,
   });
-  if (!res.ok) throw new Error(`API ${res.status}`);
-  const data = await res.json();
-  return JSON.parse(data.choices?.[0]?.message?.content?.trim() || '{}');
+  if (!res.text) throw new Error(res.error || 'No reply');
+  return JSON.parse(res.text);
 }
