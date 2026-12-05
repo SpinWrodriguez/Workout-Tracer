@@ -518,9 +518,19 @@ describe('a plan as a rotation', () => {
     expect(screen.queryByRole('button', { name: /^Do this every/ })).toBeNull();
     await ui.click(screen.getByRole('button', { name: 'Done' }));
 
-    // The running plan has no "Days I usually train" row (2026-12-04, the
-    // user saw no value in it); the days are chosen when the plan is made.
+    // The usual days sit in a fold (2026-12-05): hidden until opened, because
+    // the user saw no value in them day to day, but there to see and fix,
+    // because the catch-up count rests on them.
     expect(screen.queryByRole('group', { name: 'Days I usually train' })).toBeNull();
+    expect(screen.getByText(/workouts done · \d+ to go/)).toBeTruthy();
+    await ui.click(screen.getByRole('button', { name: /^Usual days/ }));
+    // Adding a training day redraws the forecast: four days, three workouts.
+    // Each workout once a week, so Thursday takes Push and Friday stays
+    // empty rather than starting the order again.
+    const days = within(screen.getByRole('group', { name: 'Days I usually train' }));
+    await ui.click(days.getByRole('button', { name: 'Thu' }));
+    await waitFor(() => expect(dayButton(thu).getAttribute('aria-label')).toMatch(/Push/));
+    expect(dayButton(fri).getAttribute('aria-label')).not.toMatch(/Lower|Pull|Push/);
   });
 });
 
