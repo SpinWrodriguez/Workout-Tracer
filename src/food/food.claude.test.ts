@@ -71,9 +71,21 @@ describe('the food estimate on Claude', () => {
   it('finds a food the user named that no item covers', () => {
     const result = {
       named_by_user: ['wonton noodle soup', '2 chicken and prawn dumplings'],
-      items: [{ covers: 'Wonton noodle soup' }, { covers: '' }],
+      items: [{ food: 'Wontons in broth', covers: 'Wonton noodle soup' }, { food: 'Bok choy', covers: '' }],
     };
     expect(missingNamed(result)).toEqual(['2 chicken and prawn dumplings']);
+  });
+
+  it('counts a food as there when an item names it, even with covers left empty', () => {
+    // As it came back in the eval: the dumplings were an item, covers "".
+    const result = {
+      named_by_user: ['noodles', '2 chicken and prawn dumplings', 'ate 75%'],
+      items: [
+        { food: 'Egg noodles (hidden under broth)', covers: 'noodles' },
+        { food: 'Chicken and prawn dumplings (extra)', covers: '' },
+      ],
+    };
+    expect(missingNamed(result)).toEqual([]);
   });
 
   it('asks once more when a named food is missing, and uses the fixed answer', async () => {
@@ -97,6 +109,7 @@ describe('the food estimate on Claude', () => {
       expect(bodies).toHaveLength(2);
       const nudge = (bodies[1]!.messages as { content: string }[]).at(-1)!.content;
       expect(nudge).toContain('"2 chicken and prawn dumplings"');
+      expect(nudge).toContain('if it is already an item, keep it');
       expect(result).toMatchObject({ name: 'Wonton noodle soup + 2 prawn dumplings', k: 600, p: 33 });
     } finally {
       vi.unstubAllGlobals();
