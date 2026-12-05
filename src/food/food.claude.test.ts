@@ -6,7 +6,7 @@ vi.mock('../lib/supabaseSource', () => ({
   getSupabase: async () => undefined,
 }));
 
-import { aiAnalyzeFood, toClaudeMessages } from './api.js';
+import { aiAnalyzeFood, missingNamed, toClaudeMessages, withTotals } from './api.js';
 import { MODEL } from '../lib/askModel';
 
 /*
@@ -36,7 +36,10 @@ describe('the food estimate on Claude', () => {
     const store = new Map([['workout-model-key', 'sk-ant-test']]);
     vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: () => {}, removeItem: () => {} });
     let body: Record<string, unknown> = {};
-    const reply = { reply: 'Wonton soup', name: 'Wonton soup', k: 420, p: 24, c: 48, f: 12, photo_index: 0, basis: 'cooked', confidence: 'estimated' };
+    const reply = {
+      reply: 'Wonton soup', name: 'Wonton noodle soup', named_by_user: [], photo_index: 0, basis: 'cooked', confidence: 'estimated',
+      items: [{ food: 'Wontons', amount: '6 pieces', k: 270, p: 18, c: 24, f: 9, covers: '' }, { food: 'Noodles', amount: '200 g cooked', k: 150, p: 6, c: 24, f: 3, covers: '' }],
+    };
     vi.stubGlobal('fetch', vi.fn(async (_u: string, init: { body: string }) => {
       body = JSON.parse(init.body);
       return new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(reply) }], usage: {} }), { status: 200 });
@@ -46,7 +49,7 @@ describe('the food estimate on Claude', () => {
         [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,QUJD' } }, { type: 'text', text: 'Analyze' }] }],
         [{ n: 'Arepa', per: '60 g', k: 220, p: 4, c: 28, f: 9 }],
       );
-      expect(result).toEqual(reply);
+      expect(result).toEqual({ ...reply, k: 420, p: 24, c: 48, f: 12 });
       expect(body.model).toBe(MODEL);
       const output = body.output_config as { effort: string; format: { type: string; schema: { required: string[] } } };
       expect(output.effort).toBe('low');
@@ -55,6 +58,46 @@ describe('the food estimate on Claude', () => {
       expect(JSON.stringify(body.system)).toContain('Arepa — per 60 g: 220 kcal');
       const first = (body.messages as { content: { type: string }[] }[])[0]!;
       expect(first.content[0]!.type).toBe('image');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('adds the items up itself, so the total always matches the breakdown', () => {
+    const out = withTotals({ items: [{ k: 270.4, p: 18, c: 24, f: 9 }, { k: 90, p: 6, c: 10, f: 3 }] });
+    expect(out).toMatchObject({ k: 360, p: 24, c: 34, f: 12 });
+  });
+
+  it('finds a food the user named that no item covers', () => {
+    const result = {
+      named_by_user: ['wonton noodle soup', '2 chicken and prawn dumplings'],
+      items: [{ covers: 'Wonton noodle soup' }, { covers: '' }],
+    };
+    expect(missingNamed(result)).toEqual(['2 chicken and prawn dumplings']);
+  });
+
+  it('asks once more when a named food is missing, and uses the fixed answer', async () => {
+    /* 2026-12-05: "Wonton noodle soup with extra 2 chicken and prawn
+       dumplings" came back without the dumplings. */
+    const store = new Map([['workout-model-key', 'sk-ant-test']]);
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: () => {}, removeItem: () => {} });
+    const named = ['wonton noodle soup', '2 chicken and prawn dumplings'];
+    const first = { reply: 'a', name: 'Wonton noodle soup', named_by_user: named, photo_index: 0, basis: 'cooked', confidence: 'estimated',
+      items: [{ food: 'Soup', amount: '1 bowl', k: 510, p: 27, c: 66, f: 11, covers: 'wonton noodle soup' }] };
+    const second = { ...first, name: 'Wonton noodle soup + 2 prawn dumplings',
+      items: [...first.items, { food: 'Chicken & prawn dumplings', amount: '2 pieces', k: 90, p: 6, c: 10, f: 3, covers: '2 chicken and prawn dumplings' }] };
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init: { body: string }) => {
+      bodies.push(JSON.parse(init.body));
+      const answer = bodies.length === 1 ? first : second;
+      return new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(answer) }], usage: {} }), { status: 200 });
+    }));
+    try {
+      const result = await aiAnalyzeFood([{ role: 'user', content: 'Wonton noodle soup with extra 2 chicken and prawn dumplings' }], []);
+      expect(bodies).toHaveLength(2);
+      const nudge = (bodies[1]!.messages as { content: string }[]).at(-1)!.content;
+      expect(nudge).toContain('"2 chicken and prawn dumplings"');
+      expect(result).toMatchObject({ name: 'Wonton noodle soup + 2 prawn dumplings', k: 600, p: 33 });
     } finally {
       vi.unstubAllGlobals();
     }
