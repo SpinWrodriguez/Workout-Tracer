@@ -69,7 +69,19 @@ export function RotationCard({
 }) {
   const [setup, setSetup] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [daysOpen, setDaysOpen] = useState(false);
   const today = todayIso();
+
+  /* Back in a fold (2026-12-05). Removed as noise, it took with it the one
+     place to see or fix the usual days, and the catch-up count rests on
+     them: one usual day fewer and a plan behind reads as finished. */
+  const toggleDay = (day: Weekday) => {
+    if (!rotation) return;
+    const days = rotation.trainingDays.includes(day)
+      ? rotation.trainingDays.filter((d) => d !== day)
+      : [...rotation.trainingDays, day].sort((a, b) => a - b);
+    void writeRotation(block.id, { ...rotation, trainingDays: days });
+  };
 
   if (!rotation) {
     return (
@@ -150,6 +162,11 @@ export function RotationCard({
             : ''
           : 'After that the calendar is empty until the next plan.'}
       </p>
+      {/* The sum every catch-up line rests on, said plainly so a wrong
+          number (usual days, or sessions counted twice) can be seen. */}
+      <p className="mt-1 text-[12px] font-medium text-text-dim">
+        {balance.done} of {balance.target} workouts done · {balance.remaining} to go
+      </p>
       {/* A skip pushes the plan on rather than dropping a workout, so say
           what that costs and how to win it back. */}
       {balance.behind > 0 && !past && (
@@ -197,6 +214,39 @@ export function RotationCard({
           exercisesById={exercisesById}
         />
       </div>
+
+      <button
+        type="button"
+        aria-expanded={daysOpen}
+        onClick={() => setDaysOpen((open) => !open)}
+        className="mt-3 flex w-full items-center justify-between text-left text-[13px] font-semibold"
+      >
+        <span>
+          Usual days{' '}
+          <span className="font-medium text-text-dim">
+            {rotation.trainingDays.length ? rotation.trainingDays.map((d) => WEEKDAY_LABEL[d]).join(', ') : 'none'}
+          </span>
+        </span>
+        <span className="text-text-dim">{daysOpen ? '▴' : '▾'}</span>
+      </button>
+      {daysOpen && (
+        <>
+          <div className="mt-1.5 grid grid-cols-7 gap-1" role="group" aria-label="Days I usually train">
+            {ALL_DAYS.map((day) => (
+              <DayChip
+                key={day}
+                day={day}
+                on={rotation.trainingDays.includes(day)}
+                golf={golfWeekdays.includes(day)}
+                onClick={() => toggleDay(day)}
+              />
+            ))}
+          </div>
+          <p className="mt-1.5 text-[12px] font-medium text-text-dim">
+            The plan expects one workout per usual day each week, so these set how many you are behind.
+          </p>
+        </>
+      )}
 
       {!confirmEnd ? (
         <button
