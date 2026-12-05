@@ -121,6 +121,10 @@ export function RotationCard({
   const week = rotationWeekOf(rotation, today);
   const next = nextFrom(rotation, sessions, today);
   const balance = planBalance(rotation, sessions, dates, today);
+  const monday = weekStart(today);
+  const thisWeek = new Set(
+    sessions.filter((s) => s.date >= monday && s.date <= today).map((s) => s.slot),
+  );
   const past = week > rotation.weeks;
   /* Past the last week with workouts still to do is catch-up, not done. */
   const finished = past && balance.remaining === 0;
@@ -167,12 +171,29 @@ export function RotationCard({
       <p className="mt-1 text-[12px] font-medium text-text-dim">
         {balance.done} of {balance.target} workouts done · {balance.remaining} to go
       </p>
+      {/* This week as a checklist: each workout once a week, any day. One the
+          week ends without carries over as a catch-up. */}
+      {!finished && week >= 1 && (
+        <p className="mt-1 text-[12.5px] font-medium" aria-label="This week">
+          <span className="text-text-dim">This week: </span>
+          {rotation.order.map((slot, i) => {
+            const ticked = thisWeek.has(slot);
+            return (
+              <span key={slot} className={ticked ? 'text-text-dim' : 'font-semibold'}>
+                {i > 0 ? ' · ' : ''}
+                {ticked ? '✓ ' : ''}
+                {labelFor(slot)}
+              </span>
+            );
+          })}
+        </p>
+      )}
       {/* A skip pushes the plan on rather than dropping a workout, so say
           what that costs and how to win it back. */}
       {balance.behind > 0 && !past && (
         <p className="mt-1.5 text-[12.5px] font-semibold" style={{ color: 'var(--color-warn)' }}>
           {balance.behind} workout{balance.behind === 1 ? '' : 's'} behind, so the plan runs to week{' '}
-          {Math.min(rotation.weeks + CATCH_UP_WEEKS, rotation.weeks + Math.ceil(balance.behind / Math.max(1, rotation.trainingDays.length)))}
+          {Math.min(rotation.weeks + CATCH_UP_WEEKS, rotation.weeks + Math.ceil(balance.behind / Math.max(1, rotation.order.length)))}
           . A catch-up day in any week wins one back.
           {balance.dropped > 0
             ? ` ${CATCH_UP_WEEKS} weeks over is the limit, so ${balance.dropped} will be dropped.`
@@ -243,7 +264,7 @@ export function RotationCard({
             ))}
           </div>
           <p className="mt-1.5 text-[12px] font-medium text-text-dim">
-            The plan expects one workout per usual day each week, so these set how many you are behind.
+            Where the week strip pencils workouts in. The plan counts each workout once a week, on any day.
           </p>
         </>
       )}
