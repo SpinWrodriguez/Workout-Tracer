@@ -180,13 +180,13 @@ export function nextFrom(rotation: Rotation, sessions: ForecastInput['sessions']
 
 /* --- keeping count ------------------------------------------------------------ */
 
-/** Where the plan stands: workouts it holds, done, and days left to do them. */
+/** Where the plan stands: workouts it holds, done, and room left to do them. */
 export interface PlanBalance {
-  /** Workouts the plan holds: one for every usual day of every week. */
+  /** Workouts the plan holds: each of its workouts once a week, every week. */
   target: number;
   done: number;
   remaining: number;
-  /** Days from today to the plan's end that will get a workout. */
+  /** Workouts there is still room for before the plan's end. */
   daysLeft: number;
   /** Workouts that no longer fit before the end: they run on past it. */
   behind: number;
@@ -203,9 +203,14 @@ function trainsOn(rotation: Rotation, dates: DatePlan, date: string): boolean {
 }
 
 /**
- * Skips push the plan forward rather than dropping workouts, so a skipped
- * day is a workout the end date no longer has room for. That number is what
- * runs on into week 9; an extra day in any week takes one back.
+ * Each workout once a week, and a missed one carries over (2026-12-05).
+ *
+ * The plan used to count one workout per usual day, so a usual day lost from
+ * Settings made a plan that was behind read as finished and wiped its
+ * catch-up weeks. It now counts the plan's own workouts: 8 weeks of 4 is 32.
+ * Any day can hold one, so nothing is missed until a week ends without it;
+ * a cleared day is the only day that does not count. The usual days only
+ * pencil workouts into the week strip.
  */
 export function planBalance(
   rotation: Rotation,
@@ -213,24 +218,33 @@ export function planBalance(
   dates: DatePlan,
   today = todayIso(),
 ): PlanBalance {
-  const target = rotation.weeks * rotation.trainingDays.length;
+  const perWeek = rotation.order.length;
+  const target = rotation.weeks * perWeek;
   const ours = sessions.filter((s) => s.date >= rotation.start && rotation.order.includes(s.slot));
   const done = ours.length;
   const remaining = Math.max(0, target - done);
   const end = rotationEnd(rotation);
+  /* Room from `from` to `to`: in each week, the days not cleared, but never
+     more than the workouts that week still has room for. */
+  const room = (from: string, to: string): number => {
+    let total = 0;
+    for (let monday = weekStart(from); monday <= to; monday = shiftIso(monday, 7)) {
+      const sunday = shiftIso(monday, 6);
+      const doneThisWeek = ours.filter((s) => s.date >= monday && s.date <= sunday).length;
+      let free = 0;
+      for (let d = from > monday ? from : monday; d <= sunday && d <= to; d = shiftIso(d, 1)) {
+        if (dates[d] !== null) free += 1;
+      }
+      total += Math.min(free, Math.max(0, perWeek - doneThisWeek));
+    }
+    return total;
+  };
   const trainedToday = ours.some((s) => s.date === today);
-  let date = trainedToday ? shiftIso(today, 1) : today;
-  if (date < rotation.start) date = rotation.start;
-  let daysLeft = 0;
-  for (; date <= end; date = shiftIso(date, 1)) {
-    if (trainsOn(rotation, dates, date)) daysLeft += 1;
-  }
+  let from = trainedToday ? shiftIso(today, 1) : today;
+  if (from < rotation.start) from = rotation.start;
+  const daysLeft = from <= end ? room(from, end) : 0;
   const behind = Math.max(0, remaining - daysLeft);
-  let tail = 0;
-  const lastDay = shiftIso(end, CATCH_UP_WEEKS * 7);
-  for (let d = shiftIso(end, 1); d <= lastDay; d = shiftIso(d, 1)) {
-    if (trainsOn(rotation, dates, d)) tail += 1;
-  }
+  const tail = room(shiftIso(end, 1), shiftIso(end, CATCH_UP_WEEKS * 7));
   return { target, done, remaining, daysLeft, behind, dropped: Math.max(0, behind - tail) };
 }
 
@@ -240,9 +254,31 @@ export function planBalance(
  * a round takes the first golf-safe one instead. Pinned dates win, cleared
  * dates stay empty, and the plan's dates bound it all.
  */
+/**
+ * The days the week strip pencils workouts onto. The usual days, topped up
+ * from the weekdays actually trained over the last four weeks when they are
+ * fewer than the plan's workouts, so a usual day lost from Settings cannot
+ * leave catch-up weeks blank (2026-12-05).
+ */
+export function pencilDays(rotation: Rotation, sessions: ForecastInput['sessions'], today = todayIso()): Weekday[] {
+  const perWeek = rotation.order.length;
+  if (rotation.trainingDays.length >= perWeek) return rotation.trainingDays;
+  const counts = new Map<Weekday, number>();
+  for (const s of sessions) {
+    if (s.date < shiftIso(today, -28) || s.date > today || !rotation.order.includes(s.slot)) continue;
+    const day = weekdayOf(s.date) as Weekday;
+    counts.set(day, (counts.get(day) ?? 0) + 1);
+  }
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([day]) => day);
+  const days = [...rotation.trainingDays];
+  for (const day of ranked) if (days.length < perWeek && !days.includes(day)) days.push(day);
+  return days.sort((a, b) => a - b);
+}
+
 export function forecastWeek(input: ForecastInput): Record<string, RotationDay> {
-  const { rotation, weekDates, sessions, dates, entries, exercisesById, golf, golfWeekdays } = input;
+  const { weekDates, sessions, dates, entries, exercisesById, golf, golfWeekdays } = input;
   const today = input.today ?? todayIso();
+  const rotation = { ...input.rotation, trainingDays: pencilDays(input.rotation, sessions, today) };
   const out: Record<string, RotationDay> = {};
   const end = rotationEnd(rotation);
   const first = weekDates[0] as string;

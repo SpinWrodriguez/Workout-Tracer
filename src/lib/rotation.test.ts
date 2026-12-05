@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EXERCISES } from '../db/seed/exercises';
 import type { BlockExercise, DaySlot } from '../db/types';
 import { shiftIso } from './format';
-import { CATCH_UP_WEEKS, catchUpsIn, forecastWeek, nextAfter, nextFrom, offerFor, planBalance, queueFrom, rotationEnd, rotationWeekOf, type Rotation } from './rotation';
+import { CATCH_UP_WEEKS, catchUpsIn, forecastWeek, nextAfter, nextFrom, offerFor, pencilDays, planBalance, queueFrom, rotationEnd, rotationWeekOf, type Rotation } from './rotation';
 
 const byId = new Map(EXERCISES.map((e) => [e.id, e]));
 const MON = '2026-10-12';
@@ -113,39 +113,66 @@ describe('the day sheet offer', () => {
   });
 });
 
-describe('a skip pushes the plan on, and says so', () => {
-  /* 8 weeks of Monday, Wednesday and Friday is 24 workouts. A skipped day
-     drops nothing: the end date simply has room for one fewer, and that one
-     runs on into week 9 until an extra day wins it back. */
+describe('a missed workout carries over, and says so', () => {
+  /* Each workout once a week (2026-12-05): 8 weeks of A-D is 32 workouts,
+     whatever the usual days are. Any day can hold one, so nothing is missed
+     until a week ends without it; then it runs on past the end. */
   const END = rotationEnd(plan);
   const nextMonday = shiftIso(END, 1);
   const lastWeek = Array.from({ length: 7 }, (_, i) => shiftIso(nextMonday, i));
+  const weekOf = (n: number, slots: DaySlot[]) =>
+    slots.map((slot, i) => ({ date: shiftIso(MON, 7 * (n - 1) + i * 2), slot }));
+  const full = (weeks: number) => Array.from({ length: weeks }, (_, i) => weekOf(i + 1, ['A', 'B', 'C', 'D'])).flat();
 
-  it('is nothing behind with every usual day still ahead', () => {
-    expect(planBalance(plan, [], {}, MON)).toMatchObject({ target: 24, done: 0, daysLeft: 24, behind: 0 });
+  it('holds every workout once a week, whatever the usual days are', () => {
+    expect(planBalance(plan, [], {}, MON)).toMatchObject({ target: 32, done: 0, daysLeft: 32, behind: 0 });
+    // A usual day lost from Settings changes nothing: this wiped the catch-up weeks.
+    expect(planBalance({ ...plan, trainingDays: [6] }, [], {}, MON)).toMatchObject({ target: 32, behind: 0 });
   });
 
-  it('is one behind after a skipped day', () => {
-    const balance = planBalance(plan, [], {}, shiftIso(MON, 1));
-    expect(balance).toMatchObject({ remaining: 24, daysLeft: 23, behind: 1 });
+  it('misses nothing while the week still has room', () => {
+    // Tuesday, nothing done yet: six days left for four workouts.
+    expect(planBalance(plan, [], {}, shiftIso(MON, 1)).behind).toBe(0);
   });
 
-  it('wins it back with a workout moved onto a spare day', () => {
-    const balance = planBalance(plan, [], { [shiftIso(MON, 1)]: 'A' }, shiftIso(MON, 1));
-    expect(balance.behind).toBe(0);
+  it('is one behind when a week ends without one of its workouts', () => {
+    const sessions = weekOf(1, ['A', 'B', 'C']);
+    expect(planBalance(plan, sessions, {}, shiftIso(MON, 7))).toMatchObject({ done: 3, remaining: 29, behind: 1 });
   });
 
-  it('loses a day to a cleared one', () => {
-    expect(planBalance(plan, [], { [shiftIso(MON, 2)]: null }, MON).behind).toBe(1);
+  it('wins it back with an extra workout in a later week', () => {
+    const sessions = [...weekOf(1, ['A', 'B', 'C']), ...weekOf(2, ['D', 'A', 'B', 'C']), { date: shiftIso(MON, 13), slot: 'D' as DaySlot }];
+    expect(planBalance(plan, sessions, {}, shiftIso(MON, 14)).behind).toBe(0);
+  });
+
+  it('counts cleared days only when they leave no room', () => {
+    // Friday with two workouts left this week and three days to do them.
+    const fri = shiftIso(MON, 4);
+    const sessions = weekOf(1, ['A', 'B']);
+    expect(planBalance(plan, sessions, {}, fri).behind).toBe(0);
+    // Saturday and Sunday cleared: one day left for two workouts.
+    expect(planBalance(plan, sessions, { [shiftIso(MON, 5)]: null, [shiftIso(MON, 6)]: null }, fri).behind).toBe(1);
   });
 
   it('forecasts the behind workouts into week 9, and nothing past them', () => {
-    // Two usual days skipped in week 1.
-    const today = shiftIso(MON, 3);
-    const out = forecastWeek(input({ weekDates: lastWeek, today, golf: [] }));
+    // Week 7 ended two short; week 8 has room for its own four.
+    const sessions = [...full(6), ...weekOf(7, ['A', 'B'])];
+    const today = shiftIso(MON, 7 * 7);
+    expect(planBalance(plan, sessions, {}, today).behind).toBe(2);
+    const out = forecastWeek(input({ weekDates: lastWeek, sessions, today, golf: [] }));
     const placed = lastWeek.filter((date) => out[date] !== undefined);
     expect(placed).toEqual([nextMonday, shiftIso(nextMonday, 2)]);
     expect(out[shiftIso(nextMonday, 4)]).toBeUndefined();
+  });
+
+  it('pencils catch-ups onto the days they train when the usual days fall short', () => {
+    // Usual days lost (Saturday only), but they have been training Mon/Wed/Fri/Sun.
+    const lost: Rotation = { ...plan, trainingDays: [6] };
+    const sessions = [...full(6), ...weekOf(7, ['A', 'B'])];
+    const today = shiftIso(MON, 7 * 7);
+    expect(pencilDays(lost, sessions, today)).toEqual([1, 3, 5, 6]);
+    const out = forecastWeek(input({ rotation: lost, weekDates: lastWeek, sessions, today, golf: [] }));
+    expect(lastWeek.filter((date) => out[date] !== undefined)).toHaveLength(2);
   });
 
   it('shows nothing after the end when the plan is on track', () => {
@@ -190,11 +217,11 @@ describe('the catch-up tail has a limit', () => {
   const END = rotationEnd(plan);
 
   it('runs no more than the catch-up weeks past the end, and counts what is dropped', () => {
-    // Behind by more than two weeks of usual days can hold.
+    // Four weeks with nothing done: 16 behind, and two weeks over hold 8.
     const today = shiftIso(MON, 7 * 4);
     const balance = planBalance(plan, [], {}, today);
-    expect(balance.behind).toBe(12);
-    expect(balance.dropped).toBe(12 - CATCH_UP_WEEKS * 3);
+    expect(balance.behind).toBe(16);
+    expect(balance.dropped).toBe(16 - CATCH_UP_WEEKS * 4);
     const beyond = Array.from({ length: 7 }, (_, i) => shiftIso(END, CATCH_UP_WEEKS * 7 + 1 + i));
     expect(forecastWeek(input({ weekDates: beyond, today, golf: [] }))).toEqual({});
   });
