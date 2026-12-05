@@ -262,7 +262,7 @@ The "reply" field must show your full working so the user can verify it. Structu
 Keep it concise but complete — 3-7 sentences max.
 
 "items" is the meal one food per entry — "food", "amount" (e.g. "200 g cooked", "2 pieces", "1 bakery pie ~220 g"), and that amount's kcal, p, c, f. The app adds the items up for the total, so every food counts only if it is an item, and each item's numbers must be right for its amount.
-"named_by_user" lists every food the user has named in this conversation, in their words ("2 chicken and prawn dumplings", "noodles"). Each item says in "covers" which of those it accounts for ("" when it is something you added, like broth). Every named food must be covered by at least one item; the app checks.
+"named_by_user" lists every food (not amounts or instructions) the user has named in this conversation, in their words ("2 chicken and prawn dumplings", "noodles"). Each item says in "covers" which of those it accounts for ("" when it is something you added, like broth). Every named food must be covered by at least one item; the app checks.
 
 "name" is what the meal is called in their log, up to about 40 characters: the main dish first, then extras with "+", with counts, brand or restaurant, and partial portions — "Wonton noodle soup + 2 prawn dumplings", "Red Rooster ¼ chicken + ¾ Flava wrap", "Salmon 180 g + fried rice 200 g", "Bakery quiche Lorraine + meat pie". Sentence case, no filler words like "meal" or "plate".
 
@@ -295,17 +295,29 @@ ALWAYS respond with valid JSON only — no other text:
     result = await ask([
       ...messages,
       { role: 'assistant', content: JSON.stringify(result) },
-      { role: 'user', content: `You left out ${missing.map(m => `"${m}"`).join(', ')}. Add each as its own item, keep the rest, and update the reply and name.` },
+      { role: 'user', content: `Check ${missing.map(m => `"${m}"`).join(', ')}: if it is already an item, keep it as it is and set its covers; otherwise add it as its own item. Keep the rest, and update the reply and name.` },
     ]);
   }
   return withTotals(result);
 }
 
-const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
-/** Foods the user named that no item says it covers. */
+/* Words that say how much or how, not what: "ate 75%", "extra 2". */
+const NOT_FOOD = new Set(['a', 'an', 'the', 'and', 'with', 'of', 'extra', 'ate', 'had', 'some', 'bit', 'half', 'piece', 'pieces', 'slice', 'slices', 'serve', 'gr', 'g', 'grams', 'ml', 'no', 'only', 'plus', 'small', 'large', 'big']);
+const foodWords = (s) => String(s || '').toLowerCase().replace(/[^a-z\u00c0-\u024f ]+/g, ' ').split(/\s+/)
+  .filter(w => w.length > 1 && !NOT_FOOD.has(w)).map(w => w.replace(/(es|s)$/, ''));
+/**
+ * Foods the user named that no item accounts for. Matched on the words of
+ * each item's food and covers, not the exact covers label: the model filled
+ * the dumplings in as their own item but left covers empty (eval, 2026-12-05).
+ * A "named food" with no food words in it (an amount, "ate 75%") is skipped.
+ */
 export function missingNamed(result) {
-  const covered = new Set((result.items || []).map(i => norm(i.covers)).filter(Boolean));
-  return (result.named_by_user || []).filter(n => norm(n) && !covered.has(norm(n)));
+  const itemWords = (result.items || []).map(i => new Set([...foodWords(i.food), ...foodWords(i.covers)]));
+  return (result.named_by_user || []).filter(n => {
+    const words = foodWords(n);
+    if (!words.length) return false;
+    return !itemWords.some(set => words.filter(w => set.has(w)).length >= Math.ceil(words.length * 0.6));
+  });
 }
 /** The totals are the items added up, by the app: the model never does the sum. */
 export function withTotals(result) {
