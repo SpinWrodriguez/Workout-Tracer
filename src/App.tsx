@@ -146,7 +146,10 @@ function Shell() {
 
       {/* Room at the end of the training screens, so the floating switch (and
           the workout bar under it) never covers their last rows. */}
-      {isTrainTab(route.tab) && <div aria-hidden="true" className={active ? 'h-28' : 'h-12'} />}
+      {isTrainTab(route.tab) && <div aria-hidden="true" className={active ? 'h-32' : 'h-12'} />}
+      {/* The same on every other tab: the workout bar would sit over the last
+          card (Food's Activity, the Home cards) with nothing to scroll it clear. */}
+      {active && !isTrainTab(route.tab) && <div aria-hidden="true" className="h-16" />}
       {isTrainTab(route.tab) && (
         <TrainSwitch
           raised={Boolean(active)}

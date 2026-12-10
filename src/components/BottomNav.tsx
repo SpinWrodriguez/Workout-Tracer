@@ -149,7 +149,7 @@ export function TrainSwitch({
   return (
     <div
       className={`pointer-events-none fixed inset-x-0 z-30 flex justify-center ${
-        raised ? 'bottom-[calc(env(safe-area-inset-bottom)+148px)]' : 'bottom-[calc(env(safe-area-inset-bottom)+76px)]'
+        raised ? 'bottom-[calc(env(safe-area-inset-bottom)+156px)]' : 'bottom-[calc(env(safe-area-inset-bottom)+76px)]'
       }`}
     >
       <div className="pointer-events-auto flex gap-0.5 rounded-full bg-surface-2 p-1" role="tablist" aria-label="Training screens">
