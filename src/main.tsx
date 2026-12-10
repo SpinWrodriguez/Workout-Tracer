@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { UpdateToast } from './components/UpdateToast';
+import { settleAfterKeyboard } from './lib/keyboard';
 import { trackScreenAngle } from './lib/portrait';
 import './index.css';
 import './food/food.css';
@@ -12,6 +13,9 @@ import './food/food.css';
    across it. This only records which way the phone went, which is the one
    thing a media query cannot say. */
 trackScreenAngle();
+/* iOS can leave the nav and the workout bar mid-screen once the keyboard
+   closes; a one-pixel scroll puts them back. See lib/keyboard.ts. */
+settleAfterKeyboard();
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>
     <App />
